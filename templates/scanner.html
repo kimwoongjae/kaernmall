@@ -93,17 +93,21 @@
 
 <!-- 2. 장소 QR 인식 시 나타나는 녹색 알림 배너 (크고 선명하게 표시) -->
 <div id="activeLocCard" class="card p-3 mb-3 active-loc-card shadow border-0" style="display:none;">
-    <div class="d-flex justify-content-between align-items-center">
-        <div class="d-flex align-items-center gap-2">
-            <span class="badge bg-white text-success fw-black fs-4 px-3 py-1 shadow-sm" id="activeLocCode" style="letter-spacing: -0.5px;">A-110</span>
-            <div>
-                <div class="fs-5 fw-bold text-white lh-sm" id="activeLocName">A구역 1번 렉 1층</div>
-                <div class="small text-white text-opacity-75" id="activeLocModeHint">현재 보관 장소로 설정됨</div>
-            </div>
-        </div>
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="badge bg-warning text-dark fw-bold fs-6 px-3 py-1"><i class="bi bi-geo-alt-fill me-1"></i>장소 QR 인식 완료</span>
         <button class="btn btn-light text-danger btn-sm py-1 px-3 fw-bold shadow-sm" onclick="clearLocation()" title="장소 초기화">
             <i class="bi bi-x-circle me-1"></i>장소 리셋
         </button>
+    </div>
+    <div class="d-flex justify-content-between align-items-center bg-white bg-opacity-10 p-2 rounded">
+        <div>
+            <h3 class="mb-1 fw-black text-white" id="activeLocCode" style="letter-spacing: -0.5px;">A-110</h3>
+            <div class="fs-5 fw-bold text-warning" id="activeLocName">A구역 1번 렉 1층</div>
+        </div>
+        <div class="text-end">
+            <span class="badge bg-white text-success fs-4 px-3 py-2 fw-bold shadow-sm">📍</span>
+            <div class="small text-white fw-bold mt-1" id="activeLocModeHint">현재 보관 장소로 설정됨</div>
+        </div>
     </div>
 </div>
 
