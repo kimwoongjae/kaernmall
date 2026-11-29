@@ -1,72 +1,55 @@
 {% extends "layout.html" %}
 
-{% block title %}보관장소 QR 인쇄 - 카에루몰 창고 시스템{% endblock %}
+{% block title %}보관장소 QR 인쇄 (A4용) - 카에루몰 창고 시스템{% endblock %}
 
 {% block head %}
 <style>
     @page {
-        size: 60mm 40mm;
-        margin: 0;
+        size: A4 portrait;
+        margin: 10mm 12mm;
     }
     @media print {
         @page {
-            size: 60mm 40mm;
-            margin: 0;
+            size: A4 portrait;
+            margin: 10mm 12mm;
         }
         html, body {
-            width: 60mm !important;
-            height: 40mm !important;
+            width: 210mm !important;
+            height: auto !important;
             margin: 0 !important;
             padding: 0 !important;
             background: #fff !important;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
-            overflow: hidden !important;
         }
         .navbar, .bottom-nav, .no-print, header, footer {
             display: none !important;
         }
         .print-container {
-            display: block !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            width: 60mm !important;
-        }
-        .page-wrapper {
-            width: 60mm !important;
-            height: 40mm !important;
-            max-width: 60mm !important;
-            max-height: 40mm !important;
-            page-break-after: always !important;
-            page-break-inside: avoid !important;
-            break-after: page !important;
-            break-inside: avoid !important;
-            position: relative !important;
             display: flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            overflow: hidden !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            box-sizing: border-box !important;
+            flex-wrap: wrap !important;
+            justify-content: flex-start !important;
+            align-content: flex-start !important;
+            width: 186mm !important;
+            margin: 0 auto !important;
+            gap: 2mm 3mm !important;
         }
-        .page-wrapper:last-child {
-            page-break-after: auto !important;
-            break-after: auto !important;
-        }
+        /* A4 규격: 가로 6cm (60mm) x 세로 2cm (20mm) */
         .location-label-card {
-            width: 54mm !important;
-            height: 34mm !important;
-            max-width: 54mm !important;
-            max-height: 34mm !important;
+            width: 60mm !important;
+            height: 20mm !important;
+            max-width: 60mm !important;
+            max-height: 20mm !important;
             box-sizing: border-box !important;
-            border: 1.5px solid #000 !important;
-            border-radius: 4px !important;
-            padding: 2mm 3mm !important;
+            border: 1px dashed #777 !important;
+            border-radius: 2px !important;
+            padding: 1.2mm 2.2mm !important;
             display: flex !important;
             flex-direction: row !important;
             align-items: center !important;
             justify-content: space-between !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
             background: #fff !important;
             overflow: hidden !important;
         }
@@ -79,10 +62,10 @@
         padding: 2px 8px;
         border-radius: 6px;
     }
-    .btn-filter.active {
-        background-color: #0d6efd;
-        color: white;
-        font-weight: bold;
+    .btn-filter.active, .btn-rack-filter.active {
+        background-color: #0d6efd !important;
+        color: white !important;
+        font-weight: bold !important;
     }
 </style>
 {% endblock %}
@@ -93,20 +76,20 @@
     <div class="card p-3 mb-3 shadow-sm bg-white border-start border-primary border-4">
         <div class="d-flex justify-content-between align-items-center mb-2">
             <h5 class="mb-0 fw-bold text-primary"><i class="bi bi-info-circle-fill me-1"></i> 보관장소(로케이션) 코드 체계</h5>
-            <span class="rule-badge">A-110 ~ B-553</span>
+            <span class="badge bg-success fs-6">A4 용지 (가로 6cm × 세로 2cm)</span>
         </div>
         <div class="row g-2 small text-muted">
             <div class="col-6 col-md-3">
-                <strong class="text-dark">구역 (Zone):</strong> A / B 구역
+                <strong class="text-dark">구역 (Zone):</strong> A, B, C... 구역
             </div>
             <div class="col-6 col-md-3">
-                <strong class="text-dark">100번대:</strong> 렉 번호 (100~500번 렉)
+                <strong class="text-dark">100번대:</strong> 렉 번호 (1번~9번 렉)
             </div>
             <div class="col-6 col-md-3">
-                <strong class="text-dark">10번대:</strong> 층수 (1층 ~ 5층)
+                <strong class="text-dark">10번대:</strong> 층수 (1층 ~ 9층)
             </div>
             <div class="col-6 col-md-3">
-                <strong class="text-dark">1번대:</strong> 층 내 박스 (0:통선반, 1~3:박스)
+                <strong class="text-dark">1번대:</strong> 층 내 박스 (0:통선반, 1~9:박스)
             </div>
         </div>
     </div>
@@ -114,11 +97,19 @@
     <!-- 2. 빠른 필터 및 액션 바 -->
     <div class="card p-3 mb-3 shadow-sm">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-            <div class="d-flex flex-wrap align-items-center gap-1">
+            <div class="d-flex flex-wrap align-items-center gap-1" id="dynamicFilterRow">
                 <span class="small fw-bold text-secondary me-1">구역:</span>
                 <button class="btn btn-sm btn-outline-primary btn-filter active" onclick="setZoneFilter('', this)">전체</button>
-                <button class="btn btn-sm btn-outline-primary btn-filter" onclick="setZoneFilter('A', this)">A구역</button>
-                <button class="btn btn-sm btn-outline-primary btn-filter" onclick="setZoneFilter('B', this)">B구역</button>
+                {% set distinct_zones = [] %}
+                {% for loc in locations %}
+                    {% set z = loc.code.split('-')[0] if '-' in loc.code else loc.zone %}
+                    {% if z and z not in distinct_zones %}
+                        {% set _ = distinct_zones.append(z) %}
+                    {% endif %}
+                {% endfor %}
+                {% for z in distinct_zones|sort %}
+                <button class="btn btn-sm btn-outline-primary btn-filter" onclick="setZoneFilter('{{ z }}', this)">{{ z }}구역</button>
+                {% endfor %}
 
                 <span class="small fw-bold text-secondary ms-2 me-1">렉:</span>
                 <button class="btn btn-sm btn-outline-secondary btn-rack-filter active" onclick="setRackFilter('', this)">전체렉</button>
@@ -130,7 +121,7 @@
             </div>
             <div>
                 <button class="btn btn-outline-primary btn-sm fw-bold me-1" onclick="printFilteredLabels()">
-                    <i class="bi bi-printer-fill me-1"></i> 현재 화면 라벨 인쇄
+                    <i class="bi bi-printer-fill me-1"></i> 현재 화면 라벨 A4 인쇄
                 </button>
                 <button class="btn btn-primary btn-sm fw-bold" data-bs-toggle="modal" data-bs-target="#addLocModal">
                     <i class="bi bi-plus-lg me-1"></i> 새 장소 추가
@@ -139,11 +130,11 @@
         </div>
         <div class="alert alert-light border py-1 px-2 mb-2 small text-muted d-flex align-items-center">
             <i class="bi bi-info-circle-fill text-primary me-2"></i>
-            <span><strong>60×40mm 라벨 인쇄 안내:</strong> 인쇄 창에서 <strong>[여백: 없음]</strong> 및 <strong>[머리글과 바닥글: 체크 해제]</strong>를 해주셔야 1장에 딱 맞게 출력됩니다.</span>
+            <span><strong>A4 라벨 인쇄 규격:</strong> A4 용지 1장에 <strong>가로 6cm × 세로 2cm</strong> 라벨이 3열 바둑판 형태로 자동 정렬되어 출력됩니다. (크롬 인쇄 창에서 <strong>[여백: 기본 또는 최소]</strong> 선택)</span>
         </div>
         <div class="input-group input-group-sm">
             <span class="input-group-text"><i class="bi bi-search"></i></span>
-            <input type="text" id="locSearchInput" class="form-control" placeholder="장소 코드 직접 검색 (예: A-111, B-320)..." oninput="applyFilters()">
+            <input type="text" id="locSearchInput" class="form-control" placeholder="장소 코드 직접 검색 (예: A-111, B-320, C-612)..." oninput="applyFilters()">
             <span class="input-group-text text-muted" id="displayCountBadge">표시: {{ locations|length }}곳</span>
         </div>
     </div>
@@ -151,20 +142,27 @@
     <!-- 3. 등록된 자리 카드 목록 -->
     <div class="row g-2 mb-4" id="locCardsContainer">
         {% for loc in locations %}
-        <div class="col-6 col-md-4 col-lg-3 loc-card-item" data-code="{{ loc.code }}" data-zone="{{ loc.zone }}" data-rack="{{ loc.code[2] }}">
+        {% set loc_zone = loc.code.split('-')[0] if '-' in loc.code else loc.zone %}
+        {% set loc_rack = loc.code.split('-')[1][0] if '-' in loc.code and loc.code.split('-')[1]|length > 0 else '' %}
+        <div class="col-6 col-md-4 col-lg-3 loc-card-item" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-rack="{{ loc_rack }}">
             <div class="card p-2 shadow-sm h-100 position-relative border">
                 <div class="d-flex justify-content-between align-items-center mb-1">
                     <span class="badge bg-secondary" style="font-size: 0.7rem;">{{ loc.zone }}</span>
-                    <button class="btn btn-sm btn-outline-primary py-0 px-2 fw-bold" onclick="printSingleLabel('{{ loc.code }}', '{{ loc.name }}')">
-                        <i class="bi bi-printer me-1"></i>인쇄
-                    </button>
+                    <div class="d-flex align-items-center gap-1">
+                        <button class="btn btn-sm btn-outline-primary py-0 px-2 fw-bold" title="이 라벨 인쇄" onclick="printSingleLabel('{{ loc.code }}', '{{ loc.name }}')">
+                            <i class="bi bi-printer me-1"></i>인쇄
+                        </button>
+                        <button class="btn btn-sm btn-outline-danger py-0 px-2 fw-bold" title="이 장소 삭제" onclick="deleteSingleLocation('{{ loc.code }}')">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </div>
                 </div>
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
                         <h3 class="fw-black text-primary mb-0" style="letter-spacing: -0.5px;">{{ loc.code }}</h3>
                         <small class="text-dark fw-bold d-block" style="font-size: 0.78rem;">{{ loc.name }}</small>
                     </div>
-                    <img src="/qr/LOC:{{ loc.code }}" alt="QR" style="width: 65px; height: 65px;" class="border p-1 rounded bg-white">
+                    <img src="/qr/LOC:{{ loc.code }}" alt="QR" style="width: 55px; height: 55px;" class="border p-1 rounded bg-white">
                 </div>
             </div>
         </div>
@@ -172,22 +170,22 @@
     </div>
 </div>
 
-<!-- 4. 라벨기 인쇄 전용 영역: 60x40mm 가로형 정방향 출력 -->
+<!-- 4. A4 용지 인쇄 전용 영역: 가로 6cm x 세로 2cm 라벨 바둑판 배치 -->
 <div class="print-container" style="display:none;" id="printArea">
     {% for loc in locations %}
-    <div class="page-wrapper print-loc-card" data-code="{{ loc.code }}" data-zone="{{ loc.zone }}" data-rack="{{ loc.code[2] }}">
-        <div class="location-label-card">
-            <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-left: 2mm; padding-right: 2mm;">
-                <div style="font-size: 22pt; font-weight: 900; line-height: 1.05; color: #000; letter-spacing: -0.5px; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
-                    {{ loc.code }}
-                </div>
-                <div style="font-size: 9.5pt; font-weight: 700; color: #111; margin-top: 2.5mm; line-height: 1.2; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
-                    {{ loc.name }}
-                </div>
+    {% set loc_zone = loc.code.split('-')[0] if '-' in loc.code else loc.zone %}
+    {% set loc_rack = loc.code.split('-')[1][0] if '-' in loc.code and loc.code.split('-')[1]|length > 0 else '' %}
+    <div class="location-label-card print-loc-card" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-rack="{{ loc_rack }}">
+        <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-right: 2mm; overflow: hidden;">
+            <div style="font-size: 13pt; font-weight: 900; line-height: 1; color: #000; letter-spacing: -0.5px; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
+                {{ loc.code }}
             </div>
-            <div style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                <img src="/qr/LOC:{{ loc.code }}" alt="QR" style="width: 25mm; height: 25mm; object-fit: contain; display: block;">
+            <div style="font-size: 7.5pt; font-weight: 700; color: #222; margin-top: 1mm; line-height: 1.1; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
+                {{ loc.name }}
             </div>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            <img src="/qr/LOC:{{ loc.code }}" alt="QR" style="width: 17mm; height: 17mm; object-fit: contain; display: block;">
         </div>
     </div>
     {% endfor %}
@@ -198,58 +196,136 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header bg-primary text-white">
-                <h5 class="modal-title fw-bold"><i class="bi bi-plus-circle me-1"></i> 보관 장소 추가 생성기</h5>
+                <h5 class="modal-title fw-bold"><i class="bi bi-plus-circle me-1"></i> 보관 장소 추가 & 옵션 관리</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <div class="row g-2 mb-3">
-                    <div class="col-6">
-                        <label class="form-label small fw-bold">구역 선택</label>
-                        <select id="selZone" class="form-select" onchange="updatePreviewCode()">
-                            <option value="A" selected>A구역</option>
-                            <option value="B">B구역</option>
-                        </select>
+                <!-- 탭: 옵션 조합 생성기 / 직접 코드 입력 -->
+                <ul class="nav nav-pills nav-fill mb-3" id="locAddTabs" role="tablist">
+                    <li class="nav-item">
+                        <button class="nav-link active fw-bold py-1" id="tab-combo-btn" data-bs-toggle="pill" data-bs-target="#tab-combo" type="button">
+                            <i class="bi bi-sliders me-1"></i>조합 생성기
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link fw-bold py-1" id="tab-direct-btn" data-bs-toggle="pill" data-bs-target="#tab-direct" type="button">
+                            <i class="bi bi-pencil-square me-1"></i>직접 입력
+                        </button>
+                    </li>
+                </ul>
+
+                <div class="tab-content">
+                    <!-- 탭 1: 조합 생성기 (구역, 100번대, 10번대, 1번대 항목 추가 및 삭제 가능) -->
+                    <div class="tab-pane fade show active" id="tab-combo">
+                        <div class="row g-2 mb-2">
+                            <!-- 1. 구역 선택 + 추가/삭제 -->
+                            <div class="col-6">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label small fw-bold mb-0">구역 선택</label>
+                                    <div>
+                                        <button type="button" class="btn btn-xs btn-outline-primary py-0 px-1" title="새 구역 추가" onclick="addCustomOption('selZone', '추가할 구역 영문/기호 (예: C, D):', 'kaeru_opt_zones')">
+                                            <i class="bi bi-plus"></i>추가
+                                        </button>
+                                        <button type="button" class="btn btn-xs btn-outline-danger py-0 px-1" title="선택 구역 삭제" onclick="removeSelectedOption('selZone', 'kaeru_opt_zones')">
+                                            <i class="bi bi-dash"></i>삭제
+                                        </button>
+                                    </div>
+                                </div>
+                                <select id="selZone" class="form-select form-select-sm" onchange="updatePreviewCode()">
+                                    <option value="A" selected>A구역</option>
+                                    <option value="B">B구역</option>
+                                </select>
+                            </div>
+
+                            <!-- 2. 100번대 (렉) + 추가/삭제 -->
+                            <div class="col-6">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label small fw-bold mb-0">100번대 (렉)</label>
+                                    <div>
+                                        <button type="button" class="btn btn-xs btn-outline-primary py-0 px-1" title="렉 번호 추가" onclick="addCustomOption('selRack', '추가할 렉 번호 (예: 6, 7):', 'kaeru_opt_racks', '번 렉 (00번대)')">
+                                            <i class="bi bi-plus"></i>추가
+                                        </button>
+                                        <button type="button" class="btn btn-xs btn-outline-danger py-0 px-1" title="선택 렉 삭제" onclick="removeSelectedOption('selRack', 'kaeru_opt_racks')">
+                                            <i class="bi bi-dash"></i>삭제
+                                        </button>
+                                    </div>
+                                </div>
+                                <select id="selRack" class="form-select form-select-sm" onchange="updatePreviewCode()">
+                                    <option value="1" selected>100번대 (1번 렉)</option>
+                                    <option value="2">200번대 (2번 렉)</option>
+                                    <option value="3">300번대 (3번 렉)</option>
+                                    <option value="4">400번대 (4번 렉)</option>
+                                    <option value="5">500번대 (5번 렉)</option>
+                                </select>
+                            </div>
+
+                            <!-- 3. 10번대 (층수) + 추가/삭제 -->
+                            <div class="col-6">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label small fw-bold mb-0">10번대 (층수)</label>
+                                    <div>
+                                        <button type="button" class="btn btn-xs btn-outline-primary py-0 px-1" title="층수 추가" onclick="addCustomOption('selFloor', '추가할 층수 (예: 6, 7):', 'kaeru_opt_floors', '층')">
+                                            <i class="bi bi-plus"></i>추가
+                                        </button>
+                                        <button type="button" class="btn btn-xs btn-outline-danger py-0 px-1" title="선택 층수 삭제" onclick="removeSelectedOption('selFloor', 'kaeru_opt_floors')">
+                                            <i class="bi bi-dash"></i>삭제
+                                        </button>
+                                    </div>
+                                </div>
+                                <select id="selFloor" class="form-select form-select-sm" onchange="updatePreviewCode()">
+                                    <option value="1" selected>1층 (10)</option>
+                                    <option value="2">2층 (20)</option>
+                                    <option value="3">3층 (30)</option>
+                                    <option value="4">4층 (40)</option>
+                                    <option value="5">5층 (50)</option>
+                                </select>
+                            </div>
+
+                            <!-- 4. 1번대 (세부 박스 번호) + 추가/삭제 -->
+                            <div class="col-6">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label small fw-bold mb-0">1번대 (세부 박스)</label>
+                                    <div>
+                                        <button type="button" class="btn btn-xs btn-outline-primary py-0 px-1" title="박스 번호 추가" onclick="addCustomOption('selBox', '추가할 박스 번호 (예: 10, 11):', 'kaeru_opt_boxes', '번 박스')">
+                                            <i class="bi bi-plus"></i>추가
+                                        </button>
+                                        <button type="button" class="btn btn-xs btn-outline-danger py-0 px-1" title="선택 박스 삭제" onclick="removeSelectedOption('selBox', 'kaeru_opt_boxes')">
+                                            <i class="bi bi-dash"></i>삭제
+                                        </button>
+                                    </div>
+                                </div>
+                                <select id="selBox" class="form-select form-select-sm" onchange="updatePreviewCode()">
+                                    <option value="0" selected>0 (통선반)</option>
+                                    <option value="1">1 (1번 박스)</option>
+                                    <option value="2">2 (2번 박스)</option>
+                                    <option value="3">3 (3번 박스)</option>
+                                    <option value="4">4 (4번 박스)</option>
+                                    <option value="5">5 (5번 박스)</option>
+                                    <option value="6">6 (6번 박스)</option>
+                                    <option value="7">7 (7번 박스)</option>
+                                    <option value="8">8 (8번 박스)</option>
+                                    <option value="9">9 (9번 박스)</option>
+                                </select>
+                            </div>
+                        </div>
                     </div>
-                    <div class="col-6">
-                        <label class="form-label small fw-bold">100번대 (렉: 1~5)</label>
-                        <select id="selRack" class="form-select" onchange="updatePreviewCode()">
-                            <option value="1" selected>100번대 (1번 렉)</option>
-                            <option value="2">200번대 (2번 렉)</option>
-                            <option value="3">300번대 (3번 렉)</option>
-                            <option value="4">400번대 (4번 렉)</option>
-                            <option value="5">500번대 (5번 렉)</option>
-                        </select>
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label small fw-bold">10번대 (층수: 1~5층)</label>
-                        <select id="selFloor" class="form-select" onchange="updatePreviewCode()">
-                            <option value="1" selected>1층 (10)</option>
-                            <option value="2">2층 (20)</option>
-                            <option value="3">3층 (30)</option>
-                            <option value="4">4층 (40)</option>
-                            <option value="5">5층 (50)</option>
-                        </select>
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label small fw-bold">1번대 (세부 박스 번호)</label>
-                        <select id="selBox" class="form-select" onchange="updatePreviewCode()">
-                            <option value="0" selected>0 (통선반)</option>
-                            <option value="1">1 (1번 박스)</option>
-                            <option value="2">2 (2번 박스)</option>
-                            <option value="3">3 (3번 박스)</option>
-                            <option value="4">4 (4번 박스)</option>
-                            <option value="5">5 (5번 박스)</option>
-                            <option value="6">6 (6번 박스)</option>
-                            <option value="7">7 (7번 박스)</option>
-                            <option value="8">8 (8번 박스)</option>
-                            <option value="9">9 (9번 박스)</option>
-                        </select>
+
+                    <!-- 탭 2: 직접 입력 -->
+                    <div class="tab-pane fade" id="tab-direct">
+                        <div class="mb-2">
+                            <label class="form-label small fw-bold">장소 코드 직접 입력</label>
+                            <input type="text" id="directCodeInput" class="form-control form-control-sm text-uppercase fw-bold" placeholder="예: C-612, D-101..." oninput="updateDirectPreview()">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-bold">장소 명칭 (설명)</label>
+                            <input type="text" id="directNameInput" class="form-control form-control-sm" placeholder="예: C구역 6번 렉 1층 (2번 박스)" oninput="updateDirectPreview()">
+                        </div>
                     </div>
                 </div>
 
                 <!-- 실시간 코드 미리보기 -->
                 <div class="alert alert-primary text-center py-2 mb-3">
-                    <div class="small text-muted">생성될 장소 코드 및 명칭</div>
+                    <div class="small text-muted">등록될 장소 코드 및 명칭</div>
                     <h2 class="mb-0 fw-black text-primary" id="previewCode">A-110</h2>
                     <strong class="text-dark" id="previewName">A구역 1번 렉 1층</strong>
                 </div>
@@ -272,6 +348,92 @@
 <script>
     let filterZone = '';
     let filterRack = '';
+    let activeTab = 'combo';
+
+    document.getElementById('tab-combo-btn')?.addEventListener('click', () => { activeTab = 'combo'; updatePreviewCode(); });
+    document.getElementById('tab-direct-btn')?.addEventListener('click', () => { activeTab = 'direct'; updateDirectPreview(); });
+
+    // 로컬스토리지에서 커스텀 옵션 목록 불러오기
+    function loadCustomOptions() {
+        ['selZone', 'selRack', 'selFloor', 'selBox'].forEach(id => {
+            const storageKey = 'kaeru_opt_' + id;
+            const saved = localStorage.getItem(storageKey);
+            if (saved) {
+                try {
+                    const items = JSON.parse(saved);
+                    const sel = document.getElementById(id);
+                    if (sel && Array.isArray(items)) {
+                        sel.innerHTML = '';
+                        items.forEach(it => {
+                            const opt = document.createElement('option');
+                            opt.value = it.val;
+                            opt.text = it.text;
+                            sel.appendChild(opt);
+                        });
+                    }
+                } catch (e) {}
+            }
+        });
+        updatePreviewCode();
+    }
+
+    function saveOptionsToStorage(id) {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        const items = [];
+        for (let i = 0; i < sel.options.length; i++) {
+            items.push({ val: sel.options[i].value, text: sel.options[i].text });
+        }
+        localStorage.setItem('kaeru_opt_' + id, JSON.stringify(items));
+    }
+
+    // 항목 추가 버튼
+    function addCustomOption(selectId, promptMsg, storageKey, labelSuffix = '') {
+        const sel = document.getElementById(selectId);
+        const inputVal = prompt(promptMsg);
+        if (!inputVal || !inputVal.trim()) return;
+
+        const cleanVal = inputVal.trim().toUpperCase();
+        for (let i = 0; i < sel.options.length; i++) {
+            if (sel.options[i].value === cleanVal) {
+                alert("이미 존재하는 항목입니다: " + cleanVal);
+                sel.value = cleanVal;
+                updatePreviewCode();
+                return;
+            }
+        }
+
+        const opt = document.createElement('option');
+        opt.value = cleanVal;
+        if (selectId === 'selZone') {
+            opt.text = cleanVal + '구역';
+        } else if (labelSuffix) {
+            opt.text = cleanVal + labelSuffix;
+        } else {
+            opt.text = cleanVal;
+        }
+
+        sel.appendChild(opt);
+        sel.value = cleanVal;
+        saveOptionsToStorage(selectId);
+        updatePreviewCode();
+    }
+
+    // 항목 삭제 버튼
+    function removeSelectedOption(selectId, storageKey) {
+        const sel = document.getElementById(selectId);
+        if (sel.options.length <= 1) {
+            alert("최소 1개 이상의 옵션은 남아 있어야 합니다.");
+            return;
+        }
+        const curIdx = sel.selectedIndex;
+        const curText = sel.options[curIdx].text;
+        if (!confirm(`'${curText}' 항목을 목록에서 삭제하시겠습니까?`)) return;
+
+        sel.remove(curIdx);
+        saveOptionsToStorage(selectId);
+        updatePreviewCode();
+    }
 
     function setZoneFilter(zone, btn) {
         filterZone = zone;
@@ -297,7 +459,7 @@
             const zone = card.dataset.zone;
             const rack = card.dataset.rack;
 
-            let matchZone = !filterZone || code.startsWith(filterZone + '-');
+            let matchZone = !filterZone || code.startsWith(filterZone + '-') || zone === (filterZone + '구역');
             let matchRack = !filterRack || rack === filterRack;
             let matchQuery = !query || code.includes(query);
 
@@ -318,9 +480,10 @@
 
         printCards.forEach(card => {
             const code = card.dataset.code.toUpperCase();
+            const zone = card.dataset.zone;
             const rack = card.dataset.rack;
 
-            let matchZone = !filterZone || code.startsWith(filterZone + '-');
+            let matchZone = !filterZone || code.startsWith(filterZone + '-') || zone === (filterZone + '구역');
             let matchRack = !filterRack || rack === filterRack;
             let matchQuery = !query || code.includes(query);
 
@@ -336,10 +499,14 @@
     }
 
     function updatePreviewCode() {
-        const zone = document.getElementById('selZone').value;
-        const rack = document.getElementById('selRack').value;
-        const floor = document.getElementById('selFloor').value;
-        const box = document.getElementById('selBox').value;
+        if (activeTab === 'direct') {
+            updateDirectPreview();
+            return;
+        }
+        const zone = document.getElementById('selZone')?.value || 'A';
+        const rack = document.getElementById('selRack')?.value || '1';
+        const floor = document.getElementById('selFloor')?.value || '1';
+        const box = document.getElementById('selBox')?.value || '0';
 
         const code = `${zone}-${rack}${floor}${box}`;
         document.getElementById('previewCode').innerText = code;
@@ -351,16 +518,35 @@
         document.getElementById('previewName').innerText = name;
     }
 
+    function updateDirectPreview() {
+        const code = document.getElementById('directCodeInput')?.value.trim().toUpperCase() || '코드 미입력';
+        const name = document.getElementById('directNameInput')?.value.trim() || '명칭 미입력';
+        document.getElementById('previewCode').innerText = code;
+        document.getElementById('previewName').innerText = name;
+    }
+
     function saveNewLocation() {
-        const zone = document.getElementById('selZone').value;
-        const rack = document.getElementById('selRack').value;
-        const floor = document.getElementById('selFloor').value;
-        const box = document.getElementById('selBox').value;
+        let payload = {};
+        if (activeTab === 'direct') {
+            const code = document.getElementById('directCodeInput').value.trim().toUpperCase();
+            const name = document.getElementById('directNameInput').value.trim();
+            if (!code) {
+                alert("장소 코드를 입력해주세요.");
+                return;
+            }
+            payload = { code: code, name: name };
+        } else {
+            const zone = document.getElementById('selZone').value;
+            const rack = document.getElementById('selRack').value;
+            const floor = document.getElementById('selFloor').value;
+            const box = document.getElementById('selBox').value;
+            payload = { zone: zone, rack: rack, floor: floor, box: box };
+        }
 
         fetch('/api/locations/add', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ zone: zone, rack: rack, floor: floor, box: box })
+            body: JSON.stringify(payload)
         })
         .then(res => res.json())
         .then(data => {
@@ -369,6 +555,28 @@
                 location.reload();
             } else {
                 alert("등록 실패: " + data.message);
+            }
+        });
+    }
+
+    // 장소 삭제
+    function deleteSingleLocation(code) {
+        if (!confirm(`정말 보관장소 '${code}'을(를) 삭제하시겠습니까?\n(삭제 후에도 필요 시 언제든 다시 등록할 수 있습니다)`)) {
+            return;
+        }
+
+        fetch('/api/locations/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: code })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                alert("🗑️ " + data.message);
+                location.reload();
+            } else {
+                alert("삭제 실패: " + data.message);
             }
         });
     }
@@ -384,27 +592,28 @@
         });
     }
 
+    // 단건 인쇄 (A4용 가로 6cm x 세로 2cm)
     function printSingleLabel(code, name) {
         const printArea = document.getElementById('printArea');
         printArea.innerHTML = `
-            <div class="page-wrapper">
-                <div class="location-label-card">
-                    <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-left: 2mm; padding-right: 2mm;">
-                        <div style="font-size: 22pt; font-weight: 900; line-height: 1.05; color: #000; letter-spacing: -0.5px; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
-                            ${code}
-                        </div>
-                        <div style="font-size: 9.5pt; font-weight: 700; color: #111; margin-top: 2.5mm; line-height: 1.2; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
-                            ${name || ''}
-                        </div>
+            <div class="location-label-card">
+                <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-right: 2mm; overflow: hidden;">
+                    <div style="font-size: 13pt; font-weight: 900; line-height: 1; color: #000; letter-spacing: -0.5px; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
+                        ${code}
                     </div>
-                    <div style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                        <img src="/qr/LOC:${code}" alt="QR" style="width: 25mm; height: 25mm; object-fit: contain; display: block;">
+                    <div style="font-size: 7.5pt; font-weight: 700; color: #222; margin-top: 1mm; line-height: 1.1; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
+                        ${name || ''}
                     </div>
+                </div>
+                <div style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                    <img src="/qr/LOC:${code}" alt="QR" style="width: 17mm; height: 17mm; object-fit: contain; display: block;">
                 </div>
             </div>
         `;
         window.print();
         location.reload();
     }
+
+    window.addEventListener('DOMContentLoaded', loadCustomOptions);
 </script>
 {% endblock %}

@@ -7,17 +7,18 @@ DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "warehouse.db
 
 def parse_location_name(code):
     """
-    보관장소 코드 체계 (A-110, B-321 등)
-    - 구역: A, B
-    - 100번대: 1~5번 렉 (100~500)
-    - 10번대: 1~5층 (10, 20, 30, 40, 50)
-    - 1번대: 0은 통선반, 1~9는 층 내 세부 박스 번호
+    보관장소 코드 체계 (A-110, B-321, C-612 등)
+    - 구역: A, B, C, D 등 임의 영문/숫자
+    - 100번대: 렉 번호 (1, 2, 3...)
+    - 10번대: 층수 (1, 2, 3...)
+    - 1번대: 0은 통선반, 1 이상은 층 내 세부 박스 번호
     """
     code_clean = code.strip().upper()
     if code_clean.startswith("LOC:"):
         code_clean = code_clean[4:].strip()
 
-    m = re.match(r'^([AB])-([1-5])([1-5])(\d)$', code_clean)
+    # 영문/숫자 구역 + 대시 + 렉/층/박스 (예: A-110, C-621, Z-999)
+    m = re.match(r'^([A-Z0-9]+)-(\d+)(\d)(\d+)$', code_clean)
     if m:
         zone = f"{m.group(1)}구역"
         rack = f"{m.group(2)}번 렉"
@@ -25,6 +26,10 @@ def parse_location_name(code):
         box_num = int(m.group(4))
         box = f" ({box_num}번 박스)" if box_num > 0 else ""
         return f"{zone} {rack} {floor}{box}", f"{m.group(1)}구역"
+
+    if "-" in code_clean:
+        z = code_clean.split("-")[0]
+        return code_clean, f"{z}구역"
 
     return code_clean, "기타"
 

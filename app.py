@@ -49,8 +49,9 @@ def inventory():
 def locations():
     conn = database.get_connection()
     loc_list = conn.execute("SELECT code, name, zone FROM locations ORDER BY code ASC").fetchall()
+    zones = conn.execute("SELECT DISTINCT zone FROM locations WHERE zone IS NOT NULL AND zone != '' ORDER BY zone ASC").fetchall()
     conn.close()
-    return render_template("locations.html", locations=loc_list)
+    return render_template("locations.html", locations=loc_list, zones=[z["zone"] for z in zones])
 
 # --------------------------------------------------------------------------
 # QR 코드 실시간 이미지 생성 라우트
@@ -76,19 +77,19 @@ def generate_qr(text):
 # REST API
 # --------------------------------------------------------------------------
 def is_location_qr(text, conn):
-    """장소 QR 코드인지 판별 (LOC: 접두어 또는 A-110 규격 또는 DB 등록여부)"""
+    """장소 QR 코드인지 판별 (LOC: 접두어 또는 DB 등록여부 또는 A-110 패턴)"""
     cleaned = text.strip().upper()
     if cleaned.startswith("LOC:"):
         cleaned = cleaned[4:].strip()
 
-    # A-110, B-321 등 렉(1~5), 층(1~5), 박스(0~9) 패턴 검사
-    if re.match(r'^[AB]-[1-5][1-5]\d$', cleaned):
-        return True, cleaned
-
-    # DB에 등록된 자리인지 검사
+    # DB에 등록된 자리인지 먼저 검사
     row = conn.execute("SELECT code, name FROM locations WHERE code = ?", (cleaned,)).fetchone()
     if row:
         return True, row["code"]
+
+    # 구역-숫자 패턴 검사 (A-110, B-321, C-611 등)
+    if re.match(r'^[A-Z0-9]+-\d{3,}$', cleaned):
+        return True, cleaned
 
     return False, ""
 
@@ -436,23 +437,63 @@ def api_inventory_sync():
 @app.route("/api/locations/add", methods=["POST"])
 def api_locations_add():
     data = request.json or {}
-    zone_val = data.get("zone", "A").strip().upper()
-    rack_val = data.get("rack", "1").strip()
-    floor_val = data.get("floor", "1").strip()
-    box_val = data.get("box", "0").strip()
+    custom_code = data.get("code", "").strip().upper()
+    custom_name = data.get("name", "").strip()
 
-    code = f"{zone_val}-{rack_val}{floor_val}{box_val}"
-    name, zone = database.parse_location_name(code)
+    if custom_code:
+        code = custom_code
+        if custom_name:
+            name = custom_name
+            zone = custom_code.split("-")[0] + "구역" if "-" in custom_code else "기타"
+        else:
+            name, zone = database.parse_location_name(code)
+    else:
+        zone_val = data.get("zone", "A").strip().upper()
+        rack_val = data.get("rack", "1").strip()
+        floor_val = data.get("floor", "1").strip()
+        box_val = data.get("box", "0").strip()
+
+        code = f"{zone_val}-{rack_val}{floor_val}{box_val}"
+        if custom_name:
+            name = custom_name
+            zone = f"{zone_val}구역"
+        else:
+            name, zone = database.parse_location_name(code)
 
     conn = database.get_connection()
     try:
         with conn:
             conn.execute("INSERT OR REPLACE INTO locations (code, name, zone) VALUES (?, ?, ?)", (code, name, zone))
         conn.close()
-        return jsonify({"success": True, "code": code, "name": name, "message": f"자리 '{code}' ({name}) 추가 완료"})
+        return jsonify({"success": True, "code": code, "name": name, "message": f"자리 '{code}' ({name}) 등록 완료"})
     except Exception as e:
         conn.close()
         return jsonify({"success": False, "message": str(e)}), 400
+
+@app.route("/api/locations/delete", methods=["POST"])
+def api_locations_delete():
+    """보관 장소 개별/일괄 삭제"""
+    data = request.json or {}
+    codes = data.get("codes", [])
+    if isinstance(codes, str):
+        codes = [codes]
+    code = data.get("code")
+    if code and code not in codes:
+        codes.append(code)
+
+    if not codes:
+        return jsonify({"success": False, "message": "삭제할 장소 코드가 없습니다."}), 400
+
+    conn = database.get_connection()
+    count = 0
+    with conn:
+        for c in codes:
+            c_str = str(c).strip().upper()
+            if c_str:
+                conn.execute("DELETE FROM locations WHERE code = ?", (c_str,))
+                count += 1
+    conn.close()
+    return jsonify({"success": True, "count": count, "message": f"장소 {count}곳이 삭제되었습니다."})
 
 @app.route("/api/locations/generate_standard", methods=["POST"])
 def api_locations_generate_standard():
