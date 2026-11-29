@@ -100,8 +100,10 @@ def init_db():
             )
         """)
 
-        # 구버전 임시 자리들 정리
+        # 구버전 임시 및 3자리(백번대) 레거시 자리들 정리
         conn.execute("DELETE FROM locations WHERE code IN ('A-01', 'A-02', 'A-03', 'B-01', 'B-02', 'B-03', '임시보관')")
+        # 구버전 3자리 코드 (A-110, B-321 등: 하이픈 뒤가 3자리 숫자) 자동 삭제
+        conn.execute("DELETE FROM locations WHERE code LIKE '%-%' AND LENGTH(SUBSTR(code, INSTR(code, '-') + 1)) = 3")
 
         # 표준 자리 생성 (A, B구역 / 1열 / 1~5번 렉 / 1~5층 / 0~3번 박스) — 4자리 코드
         standard_locations = []
