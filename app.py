@@ -585,9 +585,117 @@ def api_locations_generate_zone():
         "message": f"'{zone_val}구역'에 렉({', '.join(rack_nums)}00번대) 총 {count}개 자리가 일괄 생성되었습니다!"
     })
 
+@app.route("/api/locations/generate_floor", methods=["POST"])
+def api_locations_generate_floor():
+    """특정 층수(10번대, 예: 6층)를 선택된 구역 및 렉에 일괄 생성 (박스 0~3번 기본 포함)"""
+    data = request.json or {}
+    floor_val = str(data.get("floor", "")).strip()
+    m = re.search(r'\d+', floor_val)
+    floor_num = m.group(0)[0] if m else "6"
+
+    conn = database.get_connection()
+    # 대상 구역들
+    target_zones = data.get("zones", [])
+    if isinstance(target_zones, str):
+        target_zones = [target_zones]
+    if not target_zones:
+        db_zones = conn.execute("SELECT DISTINCT SUBSTR(code, 1, INSTR(code, '-') - 1) as z FROM locations WHERE code LIKE '%-%'").fetchall()
+        target_zones = [z["z"] for z in db_zones if z["z"]] or ["A", "B"]
+
+    # 대상 렉들
+    target_racks = data.get("racks", [])
+    if isinstance(target_racks, str):
+        target_racks = [target_racks]
+    if not target_racks:
+        db_racks = conn.execute("SELECT DISTINCT SUBSTR(SUBSTR(code, INSTR(code, '-') + 1), 1, 1) as r FROM locations WHERE code LIKE '%-%'").fetchall()
+        target_racks = sorted(list(set(r["r"] for r in db_racks if r["r"] and r["r"].isdigit()))) or ["1", "2", "3", "4", "5"]
+
+    max_box = int(data.get("max_box", 3))
+
+    count = 0
+    with conn:
+        for z in target_zones:
+            z_clean = str(z).strip().upper().replace("구역", "")
+            if not z_clean:
+                continue
+            for r in target_racks:
+                r_clean = str(r).strip()
+                if not r_clean:
+                    continue
+                for box_num in range(0, max_box + 1):
+                    code = f"{z_clean}-{r_clean}{floor_num}{box_num}"
+                    name, zone_name = database.parse_location_name(code)
+                    conn.execute("INSERT OR REPLACE INTO locations (code, name, zone) VALUES (?, ?, ?)",
+                                 (code, name, zone_name))
+                    count += 1
+    conn.close()
+    return jsonify({
+        "success": True,
+        "count": count,
+        "floor": floor_num,
+        "message": f"{', '.join(target_zones)}구역 ({', '.join(target_racks)}00번대 렉)에 {floor_num}층 (10번대) 총 {count}개 자리가 일괄 생성되었습니다!"
+    })
+
+@app.route("/api/locations/generate_box", methods=["POST"])
+def api_locations_generate_box():
+    """특정 세부 박스(1번대, 예: 4번 박스)를 선택된 구역 및 렉, 층수에 일괄 생성"""
+    data = request.json or {}
+    box_val = str(data.get("box", "")).strip()
+    m = re.search(r'\d+', box_val)
+    box_num = m.group(0) if m else "4"
+
+    conn = database.get_connection()
+    # 대상 구역들
+    target_zones = data.get("zones", [])
+    if isinstance(target_zones, str):
+        target_zones = [target_zones]
+    if not target_zones:
+        db_zones = conn.execute("SELECT DISTINCT SUBSTR(code, 1, INSTR(code, '-') - 1) as z FROM locations WHERE code LIKE '%-%'").fetchall()
+        target_zones = [z["z"] for z in db_zones if z["z"]] or ["A", "B"]
+
+    # 대상 렉들
+    target_racks = data.get("racks", [])
+    if isinstance(target_racks, str):
+        target_racks = [target_racks]
+    if not target_racks:
+        db_racks = conn.execute("SELECT DISTINCT SUBSTR(SUBSTR(code, INSTR(code, '-') + 1), 1, 1) as r FROM locations WHERE code LIKE '%-%'").fetchall()
+        target_racks = sorted(list(set(r["r"] for r in db_racks if r["r"] and r["r"].isdigit()))) or ["1", "2", "3", "4", "5"]
+
+    # 대상 층수 (기본 1~5층)
+    target_floors = data.get("floors", [1, 2, 3, 4, 5])
+    if isinstance(target_floors, str):
+        target_floors = [target_floors]
+
+    count = 0
+    with conn:
+        for z in target_zones:
+            z_clean = str(z).strip().upper().replace("구역", "")
+            if not z_clean:
+                continue
+            for r in target_racks:
+                r_clean = str(r).strip()
+                if not r_clean:
+                    continue
+                for f in target_floors:
+                    f_clean = str(f).strip()
+                    if not f_clean:
+                        continue
+                    code = f"{z_clean}-{r_clean}{f_clean}{box_num}"
+                    name, zone_name = database.parse_location_name(code)
+                    conn.execute("INSERT OR REPLACE INTO locations (code, name, zone) VALUES (?, ?, ?)",
+                                 (code, name, zone_name))
+                    count += 1
+    conn.close()
+    return jsonify({
+        "success": True,
+        "count": count,
+        "box": box_num,
+        "message": f"{', '.join(target_zones)}구역 ({', '.join(target_racks)}00번대) 1~5층에 {box_num}번 박스 (1번대) 총 {count}개 자리가 일괄 생성되었습니다!"
+    })
+
 @app.route("/api/locations/delete_group", methods=["POST"])
 def api_locations_delete_group():
-    """특정 렉 번호(예: 600번대 전체) 또는 특정 구역(예: C구역 전체) 일괄 삭제"""
+    """특정 렉 번호(100번대), 층수(10번대), 박스(1번대), 구역 전체 일괄 삭제"""
     data = request.json or {}
     del_type = data.get("type", "")
     target = str(data.get("target", "")).strip().upper()
@@ -604,6 +712,20 @@ def api_locations_delete_group():
             cur = conn.execute("DELETE FROM locations WHERE code LIKE ?", (f"%-{rack_digit}%",))
             count = cur.rowcount
             msg = f"{rack_digit}00번대 렉 전체 {count}개 자리가 일괄 삭제되었습니다."
+        elif del_type == "floor":
+            m = re.search(r'\d+', target)
+            floor_digit = m.group(0)[0] if m else target[0]
+            # code 형태: A-160, B-261 등 (중간 10번대 자리가 floor_digit)
+            cur = conn.execute("DELETE FROM locations WHERE code LIKE ? AND SUBSTR(SUBSTR(code, INSTR(code, '-') + 1), 2, 1) = ?", (f"%-__%", floor_digit))
+            count = cur.rowcount
+            msg = f"{floor_digit}층(10번대) 전체 {count}개 자리가 일괄 삭제되었습니다."
+        elif del_type == "box":
+            m = re.search(r'\d+', target)
+            box_digit = m.group(0) if m else target
+            # code 형태: A-113, A-114 등 (끝 1번대 자리가 box_digit)
+            cur = conn.execute("DELETE FROM locations WHERE code LIKE ?", (f"%{box_digit}",))
+            count = cur.rowcount
+            msg = f"{box_digit}번 박스(1번대) 전체 {count}개 자리가 일괄 삭제되었습니다."
         elif del_type == "zone":
             zone_clean = target.replace("구역", "")
             cur = conn.execute("DELETE FROM locations WHERE code LIKE ? OR zone LIKE ?", (f"{zone_clean}-%", f"{zone_clean}%"))
