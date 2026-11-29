@@ -88,13 +88,16 @@
                 <strong class="text-dark">구역 (Zone):</strong> A, B, C... 구역
             </div>
             <div class="col-6 col-md-3">
-                <strong class="text-dark">100번대:</strong> 렉 번호 (1번~99번 렉)
+                <strong class="text-dark">1000번대:</strong> 렉 한 열 번호 (1열~9열)
+            </div>
+            <div class="col-6 col-md-3">
+                <strong class="text-dark">100번대:</strong> 그 열의 렉 순번 (1번~9번 렉)
             </div>
             <div class="col-6 col-md-3">
                 <strong class="text-dark">10번대:</strong> 층수 (1층 ~ 9층)
             </div>
-            <div class="col-6 col-md-3">
-                <strong class="text-dark">1번대:</strong> 층 내 박스 (0:통선반, 1~9:박스)
+            <div class="col-12 text-muted mt-1">
+                <strong class="text-dark">1번대:</strong> 층 내 박스 (0:통선반, 1~9:박스) | <span class="text-primary fw-bold">예: A-1230 ➡️ A구역 1열 2번 렉 3층 (통선반)</span>
             </div>
         </div>
     </div>
@@ -109,10 +112,16 @@
                 <button class="btn btn-sm btn-outline-primary btn-filter" onclick="setZoneFilter('{{ z }}', this)">{{ z }}구역</button>
                 {% endfor %}
 
-                <span class="small fw-bold text-secondary ms-2 me-1">렉:</span>
+                <span class="small fw-bold text-secondary ms-2 me-1">열(1000):</span>
+                <button class="btn btn-sm btn-outline-info btn-row-filter active" onclick="setRowFilter('', this)">전체열</button>
+                {% for rw in rows %}
+                <button class="btn btn-sm btn-outline-info btn-row-filter" onclick="setRowFilter('{{ rw }}', this)">{{ rw }}열 ({{ rw }}000)</button>
+                {% endfor %}
+
+                <span class="small fw-bold text-secondary ms-2 me-1">렉(100):</span>
                 <button class="btn btn-sm btn-outline-secondary btn-rack-filter active" onclick="setRackFilter('', this)">전체렉</button>
                 {% for r in racks %}
-                <button class="btn btn-sm btn-outline-secondary btn-rack-filter" onclick="setRackFilter('{{ r }}', this)">{{ r }}00번대</button>
+                <button class="btn btn-sm btn-outline-secondary btn-rack-filter" onclick="setRackFilter('{{ r }}', this)">{{ r }}번렉 ({{ r }}00)</button>
                 {% endfor %}
             </div>
             <div>
@@ -140,8 +149,9 @@
         {% for loc in locations %}
         {% set loc_zone = loc.code.split('-')[0] if '-' in loc.code else loc.zone %}
         {% set loc_num = loc.code.split('-')[1] if '-' in loc.code and loc.code.split('-')[1]|length > 0 else '' %}
-        {% set loc_rack = loc_num[:-2] if loc_num|length > 2 else (loc_num[0] if loc_num|length > 0 else '') %}
-        <div class="col-6 col-md-4 col-lg-3 loc-card-item" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-rack="{{ loc_rack }}">
+        {% set loc_row = loc_num[0] if loc_num|length == 4 else '' %}
+        {% set loc_rack = loc_num[1] if loc_num|length == 4 else (loc_num[0] if loc_num|length == 3 else '') %}
+        <div class="col-6 col-md-4 col-lg-3 loc-card-item" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-row="{{ loc_row }}" data-rack="{{ loc_rack }}">
             <div class="card p-2 shadow-sm h-100 position-relative border">
                 <div class="d-flex justify-content-between align-items-center mb-1">
                     <span class="badge bg-secondary" style="font-size: 0.7rem;">{{ loc.zone }}</span>
@@ -172,8 +182,9 @@
     {% for loc in locations %}
     {% set loc_zone = loc.code.split('-')[0] if '-' in loc.code else loc.zone %}
     {% set loc_num = loc.code.split('-')[1] if '-' in loc.code and loc.code.split('-')[1]|length > 0 else '' %}
-    {% set loc_rack = loc_num[:-2] if loc_num|length > 2 else (loc_num[0] if loc_num|length > 0 else '') %}
-    <div class="location-label-card print-loc-card" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-rack="{{ loc_rack }}">
+    {% set loc_row = loc_num[0] if loc_num|length == 4 else '' %}
+    {% set loc_rack = loc_num[1] if loc_num|length == 4 else (loc_num[0] if loc_num|length == 3 else '') %}
+    <div class="location-label-card print-loc-card" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-row="{{ loc_row }}" data-rack="{{ loc_rack }}">
         <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-right: 2mm; overflow: hidden;">
             <div style="font-size: 13pt; font-weight: 900; line-height: 1; color: #000; letter-spacing: -0.5px; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
                 {{ loc.code }}
@@ -198,10 +209,15 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <!-- 탭 메뉴: 렉 일괄생성 / 층(10번대) 일괄 / 박스(1번대) 일괄 / 구역 일괄생성 / 단일 조합 / 직접입력 -->
+                <!-- 탭 메뉴: 1000번대(열) 일괄 / 100번대(렉) 일괄 / 층(10번대) 일괄 / 박스(1번대) 일괄 / 구역 일괄생성 / 단일 조합 / 직접입력 -->
                 <ul class="nav nav-pills nav-fill mb-3" id="locAddTabs" role="tablist">
                     <li class="nav-item">
-                        <button class="nav-link active fw-bold py-1 small" id="tab-rack-btn" data-bs-toggle="pill" data-bs-target="#tab-rack" type="button">
+                        <button class="nav-link active fw-bold py-1 small" id="tab-row-btn" data-bs-toggle="pill" data-bs-target="#tab-row" type="button">
+                            <i class="bi bi-view-stacked me-1"></i>1000번대(열)
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link fw-bold py-1 small" id="tab-rack-btn" data-bs-toggle="pill" data-bs-target="#tab-rack" type="button">
                             <i class="bi bi-grid-3x3-gap-fill me-1"></i>100번대(렉)
                         </button>
                     </li>
@@ -233,22 +249,66 @@
                 </ul>
 
                 <div class="tab-content">
-                    <!-- 탭 1: 렉(100번대) 자동 일괄 생성 & 일괄 삭제 -->
-                    <div class="tab-pane fade show active" id="tab-rack">
-                        <div class="card border-primary mb-3 bg-light">
+                    <!-- 탭 0: 1000번대 (열) 일괄 생성 & 일괄 삭제 -->
+                    <div class="tab-pane fade show active" id="tab-row">
+                        <div class="card border-info mb-3 bg-light">
                             <div class="card-body p-3">
-                                <h6 class="fw-bold text-primary mb-2"><i class="bi bi-lightning-charge-fill me-1"></i>100번대(렉) 입력시 전체 자리 자동 생성</h6>
+                                <h6 class="fw-bold text-info mb-2"><i class="bi bi-view-stacked me-1"></i>1000번대(렉 열 번호) 전체 자리 자동 생성</h6>
                                 <p class="text-muted small mb-3">
-                                    추가할 렉 번호(예: <b>6</b> 또는 <b>10</b>)를 입력하면 선택한 구역의 <b>1~5층 × 0~3번 박스</b>가 한 번에 자동 생성됩니다.
+                                    추가할 열 번호(예: <b>1</b> 또는 <b>2</b>)를 입력하면 선택한 구역에 <b>1~5번 렉 × 1~5층 × 0~3번 박스 (총 100곳)</b>가 한 번에 일괄 자동 생성됩니다.
                                 </p>
                                 
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">추가/생성할 렉 번호 (100번대~1000번대)</label>
+                                    <label class="form-label small fw-bold">추가/생성할 1000번대 열 번호</label>
                                     <div class="input-group">
-                                        <input type="number" id="batchRackNum" class="form-control fw-bold text-center" value="6" min="1" max="99" placeholder="예: 6, 10, 15">
-                                        <span class="input-group-text fw-bold">번 렉</span>
+                                        <input type="number" id="batchRowNum" class="form-control fw-bold text-center" value="1" min="1" max="9" placeholder="예: 1">
+                                        <span class="input-group-text fw-bold">열 (1000번대)</span>
                                     </div>
-                                    <div class="form-text text-muted">예: 6 → 600번대 / 10 → 1000번대 / 15 → 1500번대</div>
+                                    <div class="form-text text-muted">예: 1 입력 시 1000번대(1110~1553, 1열 1~5번 렉) 전체 자리가 생성됩니다.</div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label small fw-bold">생성 대상 구역 선택</label>
+                                    <div class="d-flex flex-wrap gap-3" id="batchRowZoneChecks">
+                                        {% for z in zones %}
+                                        <div class="form-check">
+                                            <input class="form-check-input row-zone-chk" type="checkbox" value="{{ z }}" id="chkRowZone_{{ z }}" checked>
+                                            <label class="form-check-label fw-bold" for="chkRowZone_{{ z }}">{{ z }}구역</label>
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+
+                                <div class="d-grid gap-2">
+                                    <button type="button" class="btn btn-info text-white fw-bold py-2" onclick="executeRowBatchGenerate()">
+                                        <i class="bi bi-plus-square-fill me-1"></i>해당 1000번대(열) 전체 자리 자동 일괄 생성
+                                    </button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="executeRowBatchDelete()">
+                                        <i class="bi bi-trash3 me-1"></i>해당 1000번대(열) 전체 일괄 삭제
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 탭 1: 렉(100번대) 자동 일괄 생성 & 일괄 삭제 -->
+                    <div class="tab-pane fade" id="tab-rack">
+                        <div class="card border-primary mb-3 bg-light">
+                            <div class="card-body p-3">
+                                <h6 class="fw-bold text-primary mb-2"><i class="bi bi-grid-3x3-gap-fill me-1"></i>100번대(열 내 렉 순번) 자동 생성</h6>
+                                <p class="text-muted small mb-3">
+                                    특정 열에 렉(예: <b>6</b>번 렉)을 추가할 때 <b>1~5층 × 0~3번 박스 (20곳)</b>가 자동 생성됩니다.
+                                </p>
+                                
+                                <div class="row g-2 mb-3">
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold">대상 열 번호(1000번대)</label>
+                                        <input type="number" id="batchRackRowNum" class="form-control fw-bold text-center" value="1" min="1" max="9">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold">추가할 렉 번호(100번대)</label>
+                                        <input type="number" id="batchRackNum" class="form-control fw-bold text-center" value="1" min="1" max="9">
+                                    </div>
                                 </div>
 
                                 <div class="mb-3">
@@ -265,7 +325,7 @@
 
                                 <div class="d-grid gap-2">
                                     <button type="button" class="btn btn-primary fw-bold py-2" onclick="executeRackBatchGenerate()">
-                                        <i class="bi bi-plus-square-fill me-1"></i>해당 100번대 전체 자리 자동 일괄 생성
+                                        <i class="bi bi-plus-square-fill me-1"></i>해당 100번대 렉 자리 자동 일괄 생성
                                     </button>
                                     <button type="button" class="btn btn-outline-danger btn-sm" onclick="executeRackBatchDelete()">
                                         <i class="bi bi-trash3 me-1"></i>해당 100번대 전체 일괄 삭제
@@ -368,8 +428,8 @@
                     <div class="tab-pane fade" id="tab-combo">
                         <div class="row g-2 mb-2">
                             <!-- 1. 구역 선택 -->
-                            <div class="col-6">
-                                <label class="form-label small fw-bold mb-1">구역 선택</label>
+                            <div class="col-4">
+                                <label class="form-label small fw-bold mb-1">구역</label>
                                 <select id="selZone" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                     {% for z in zones %}
                                     <option value="{{ z }}">{{ z }}구역</option>
@@ -377,12 +437,25 @@
                                 </select>
                             </div>
 
+                            <!-- 1-2. 1000번대 (열) -->
+                            <div class="col-4">
+                                <label class="form-label small fw-bold mb-1">1000번대(열)</label>
+                                <select id="selRow" class="form-select form-select-sm" onchange="updatePreviewCode()">
+                                    {% for rw in rows %}
+                                    <option value="{{ rw }}">{{ rw }}열</option>
+                                    {% endfor %}
+                                    {% if not rows %}
+                                    <option value="1">1열</option>
+                                    {% endif %}
+                                </select>
+                            </div>
+
                             <!-- 2. 100번대 (렉) -->
-                            <div class="col-6">
-                                <label class="form-label small fw-bold mb-1">100번대 (렉)</label>
+                            <div class="col-4">
+                                <label class="form-label small fw-bold mb-1">100번대(렉)</label>
                                 <select id="selRack" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                     {% for r in racks %}
-                                    <option value="{{ r }}">{{ r }}00번대 ({{ r }}번 렉)</option>
+                                    <option value="{{ r }}">{{ r }}번 렉</option>
                                     {% endfor %}
                                 </select>
                             </div>
@@ -391,11 +464,12 @@
                             <div class="col-6">
                                 <label class="form-label small fw-bold mb-1">10번대 (층수)</label>
                                 <select id="selFloor" class="form-select form-select-sm" onchange="updatePreviewCode()">
-                                    <option value="1" selected>1층 (10)</option>
-                                    <option value="2">2층 (20)</option>
-                                    <option value="3">3층 (30)</option>
-                                    <option value="4">4층 (40)</option>
-                                    <option value="5">5층 (50)</option>
+                                    <option value="1" selected>1층</option>
+                                    <option value="2">2층</option>
+                                    <option value="3">3층</option>
+                                    <option value="4">4층</option>
+                                    <option value="5">5층</option>
+                                    <option value="6">6층</option>
                                 </select>
                             </div>
 
@@ -420,8 +494,8 @@
                         <!-- 실시간 코드 미리보기 -->
                         <div class="alert alert-primary text-center py-2 mb-3">
                             <div class="small text-muted">등록될 단일 장소 코드 및 명칭</div>
-                            <h2 class="mb-0 fw-black text-primary" id="previewCode">A-110</h2>
-                            <strong class="text-dark" id="previewName">A구역 1번 렉 1층</strong>
+                            <h2 class="mb-0 fw-black text-primary" id="previewCode">A-1110</h2>
+                            <strong class="text-dark" id="previewName">A구역 1열 1번 렉 1층</strong>
                         </div>
 
                         <div class="d-grid gap-2">
@@ -471,6 +545,7 @@
 {% block scripts %}
 <script>
     let filterZone = '';
+    let filterRow = '';
     let filterRack = '';
     let activeTab = 'combo';
 
@@ -479,7 +554,7 @@
 
     // 로컬스토리지에서 커스텀 옵션 목록 불러오기
     function loadCustomOptions() {
-        ['selZone', 'selRack', 'selFloor', 'selBox'].forEach(id => {
+        ['selZone', 'selRow', 'selRack', 'selFloor', 'selBox'].forEach(id => {
             const storageKey = 'kaeru_opt_' + id;
             const saved = localStorage.getItem(storageKey);
             if (saved) {
@@ -566,6 +641,13 @@
         applyFilters();
     }
 
+    function setRowFilter(row, btn) {
+        filterRow = row;
+        document.querySelectorAll('.btn-row-filter').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        applyFilters();
+    }
+
     function setRackFilter(rack, btn) {
         filterRack = rack;
         document.querySelectorAll('.btn-rack-filter').forEach(b => b.classList.remove('active'));
@@ -581,13 +663,15 @@
         cards.forEach(card => {
             const code = card.dataset.code.toUpperCase();
             const zone = card.dataset.zone;
+            const row = card.dataset.row;
             const rack = card.dataset.rack;
 
             let matchZone = !filterZone || code.startsWith(filterZone + '-') || zone === (filterZone + '구역');
+            let matchRow = !filterRow || row === filterRow;
             let matchRack = !filterRack || rack === filterRack;
             let matchQuery = !query || code.includes(query);
 
-            if (matchZone && matchRack && matchQuery) {
+            if (matchZone && matchRow && matchRack && matchQuery) {
                 card.style.display = 'block';
                 visibleCount++;
             } else {
@@ -611,13 +695,15 @@
         visibleCards.forEach(card => {
             const code = card.dataset.code ? card.dataset.code.toUpperCase() : '';
             const zone = card.dataset.zone || '';
+            const row = card.dataset.row || '';
             const rack = card.dataset.rack || '';
 
             let matchZone = !filterZone || code.startsWith(filterZone + '-') || zone === (filterZone + '구역');
+            let matchRow = !filterRow || row === filterRow;
             let matchRack = !filterRack || rack === filterRack;
             let matchQuery = !query || code.includes(query);
 
-            if (matchZone && matchRack && matchQuery) {
+            if (matchZone && matchRow && matchRack && matchQuery) {
                 const nameElem = card.querySelector('small');
                 const name = nameElem ? nameElem.innerText.trim() : '';
                 htmlContent += `
@@ -640,7 +726,7 @@
         });
 
         if (count === 0) {
-            alert("현재 선택된 구역/렉 조건에 해당하는 보관 장소가 없습니다.");
+            alert("현재 선택된 조건에 해당하는 보관 장소가 없습니다.");
             return;
         }
 
@@ -655,25 +741,134 @@
             return;
         }
         const zone = document.getElementById('selZone')?.value || 'A';
+        const row = document.getElementById('selRow')?.value || '1';
         const rack = document.getElementById('selRack')?.value || '1';
         const floor = document.getElementById('selFloor')?.value || '1';
         const box = document.getElementById('selBox')?.value || '0';
 
-        const code = `${zone}-${rack}${floor}${box}`;
+        const code = `${zone}-${row}${rack}${floor}${box}`;
         document.getElementById('previewCode').innerText = code;
 
-        let name = `${zone}구역 ${rack}번 렉 ${floor}층`;
+        let name = `${zone}구역 ${row}열 ${rack}번 렉 ${floor}층`;
         if (box !== '0') {
             name += ` (${box}번 박스)`;
         }
         document.getElementById('previewName').innerText = name;
     }
 
-    // 1. 렉(100번대) 자동 일괄 생성 (A, B구역 1~5층 0~3번 박스 40곳 일괄 생성)
+    // 0. 1000번대(열) 자동 일괄 생성 (A, B구역 1열 1~5번 렉 1~5층 0~3번 박스 100곳 일괄 생성)
+    function executeRowBatchGenerate() {
+        const rowVal = document.getElementById('batchRowNum').value.trim();
+        if (!rowVal) {
+            alert("열 번호를 입력해주세요. (예: 1)");
+            return;
+        }
+
+        const selectedZones = [];
+        document.querySelectorAll('.row-zone-chk:checked').forEach(cb => {
+            selectedZones.push(cb.value);
+        });
+
+        if (selectedZones.length === 0) {
+            alert("생성 대상 구역을 최소 1개 이상 선택해주세요.");
+            return;
+        }
+
+        if (!confirm(`${rowVal}000번대(${rowVal}열)의 모든 자리(렉 1~5, 층 1~5, 박스 0~3)를 ${selectedZones.join(', ')}구역에 자동 일괄 생성하시겠습니까?`)) {
+            return;
+        }
+
+        fetch('/api/locations/generate_row', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ row: rowVal, zones: selectedZones })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                alert("🎉 " + data.message);
+                location.reload();
+            } else {
+                alert("생성 실패: " + data.message);
+            }
+        })
+        .catch(err => {
+            alert("서버 통신 오류: " + err);
+        });
+    }
+
+    // 0-1. 1000번대(열) 일괄 삭제
+    function executeRowBatchDelete() {
+        const rowVal = document.getElementById('batchRowNum').value.trim();
+        if (!rowVal) {
+            alert("삭제할 열 번호를 입력해주세요. (예: 1)");
+            return;
+        }
+
+        if (!confirm(`⚠️ 정말로 ${rowVal}000번대(${rowVal}열)의 모든 장소를 완전히 일괄 삭제하시겠습니까?`)) {
+            return;
+        }
+
+        fetch('/api/locations/delete_group', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'row', target: rowVal })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                alert("🗑️ " + data.message);
+                location.reload();
+            } else {
+                alert("삭제 실패: " + data.message);
+            }
+        })
+        .catch(err => {
+            alert("서버 통신 오류: " + err);
+        });
+    }
+
+    // 1. 렉(100번대) 자동 일괄 생성
     function executeRackBatchGenerate() {
+        const rowVal = document.getElementById('batchRackRowNum').value.trim() || '1';
         const rackVal = document.getElementById('batchRackNum').value.trim();
         if (!rackVal) {
-            alert("렉 번호를 입력해주세요. (예: 6)");
+            alert("렉 번호를 입력해주세요. (예: 1)");
+            return;
+        }
+
+        const selectedZones = [];
+        document.querySelectorAll('.rack-zone-chk:checked').forEach(cb => {
+            selectedZones.push(cb.value);
+        });
+
+        if (selectedZones.length === 0) {
+            alert("생성 대상 구역을 최소 1개 이상 선택해주세요.");
+            return;
+        }
+
+        if (!confirm(`${rowVal}열의 ${rackVal}번 렉(1~5층, 박스 0~3) 자리를 ${selectedZones.join(', ')}구역에 자동 일괄 생성하시겠습니까?`)) {
+            return;
+        }
+
+        fetch('/api/locations/generate_rack', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ row: rowVal, rack: rackVal, zones: selectedZones })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                alert("🎉 " + data.message);
+                location.reload();
+            } else {
+                alert("생성 실패: " + data.message);
+            }
+        })
+        .catch(err => {
+            alert("서버 통신 오류: " + err);
+        });
+    }
             return;
         }
 

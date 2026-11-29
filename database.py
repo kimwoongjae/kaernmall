@@ -7,18 +7,30 @@ DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "warehouse.db
 
 def parse_location_name(code):
     """
-    보관장소 코드 체계 (A-110, B-321, C-612 등)
+    보관장소 코드 체계 (A-1110, B-2321, C-1200 등) — 4자리 숫자
     - 구역: A, B, C, D 등 임의 영문/숫자
-    - 100번대: 렉 번호 (1, 2, 3...)
-    - 10번대: 층수 (1, 2, 3...)
+    - 1000번대: 렉 열 번호 (1열, 2열, 3열...)
+    - 100번대: 열 내 렉 순번 (1번, 2번, 3번...)
+    - 10번대: 층수 (1층, 2층, 3층...)
     - 1번대: 0은 통선반, 1 이상은 층 내 세부 박스 번호
     """
     code_clean = code.strip().upper()
     if code_clean.startswith("LOC:"):
         code_clean = code_clean[4:].strip()
 
-    # 영문/숫자 구역 + 대시 + 렉/층/박스 (예: A-110, C-621, Z-999)
-    m = re.match(r'^([A-Z0-9]+)-(\d+)(\d)(\d+)$', code_clean)
+    # 4자리 코드: 구역-열렉층박스 (예: A-1230, B-2110)
+    m = re.match(r'^([A-Z0-9]+)-(\d)(\d)(\d)(\d)$', code_clean)
+    if m:
+        zone = f"{m.group(1)}구역"
+        row = f"{m.group(2)}열"
+        rack = f"{m.group(3)}번 렉"
+        floor = f"{m.group(4)}층"
+        box_num = int(m.group(5))
+        box = f" ({box_num}번 박스)" if box_num > 0 else ""
+        return f"{zone} {row} {rack} {floor}{box}", f"{m.group(1)}구역"
+
+    # 3자리 코드 (기존 호환): 구역-렉층박스 (예: A-110)
+    m = re.match(r'^([A-Z0-9]+)-(\d)(\d)(\d)$', code_clean)
     if m:
         zone = f"{m.group(1)}구역"
         rack = f"{m.group(2)}번 렉"
@@ -91,15 +103,16 @@ def init_db():
         # 구버전 임시 자리들 정리
         conn.execute("DELETE FROM locations WHERE code IN ('A-01', 'A-02', 'A-03', 'B-01', 'B-02', 'B-03', '임시보관')")
 
-        # 표준 자리 생성 (A, B구역 / 1~5번 렉 / 1~5층 / 0~3번 박스)
+        # 표준 자리 생성 (A, B구역 / 1열 / 1~5번 렉 / 1~5층 / 0~3번 박스) — 4자리 코드
         standard_locations = []
         for zone_char in ['A', 'B']:
-            for rack_num in range(1, 6): # 100 ~ 500번 렉
-                for floor_num in range(1, 6): # 1 ~ 5층 (10번대는 5까지)
-                    for box_num in [0, 1, 2, 3]: # 1번대 (0은 통선반, 1~3번 박스)
-                        code = f"{zone_char}-{rack_num}{floor_num}{box_num}"
-                        name, zone = parse_location_name(code)
-                        standard_locations.append((code, name, zone))
+            for row_num in range(1, 2):   # 1000번대: 1열
+                for rack_num in range(1, 6):  # 100번대: 1~5번 렉
+                    for floor_num in range(1, 6):  # 10번대: 1~5층
+                        for box_num in [0, 1, 2, 3]:  # 1번대: 0=통선반, 1~3번 박스
+                            code = f"{zone_char}-{row_num}{rack_num}{floor_num}{box_num}"
+                            name, zone = parse_location_name(code)
+                            standard_locations.append((code, name, zone))
 
         conn.executemany("""
             INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)
