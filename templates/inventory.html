@@ -5,6 +5,8 @@
 {% block head %}
 <!-- SheetJS (진짜 엑셀 .xlsx 생성 라이브러리) -->
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<!-- html5-qrcode (모바일 QR 스캔) -->
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 {% endblock %}
 
 {% block content %}
@@ -139,7 +141,7 @@
     </div>
 </div>
 
-<!-- 자리 변경 모달 -->
+<!-- 자리 변경 모달 (모바일: QR스캔 / PC: 목록선택) -->
 <div class="modal fade" id="moveModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -150,12 +152,45 @@
             <div class="modal-body">
                 <p>상품 <strong id="moveItemNum" class="text-danger"></strong>의 새로운 보관 자리를 선택하세요.</p>
                 <input type="hidden" id="moveItemHidden">
-                <select id="newLocSelect" class="form-select form-select-lg mb-3">
-                    {% for loc in locations %}
-                    <option value="{{ loc.code }}">{{ loc.code }} - {{ loc.name }}</option>
-                    {% endfor %}
-                </select>
-                <button class="btn btn-primary w-100 fw-bold py-2" onclick="confirmMove()">자리 이동 저장</button>
+
+                <!-- 번들 안내 -->
+                <div id="bundleInfoBox" class="alert alert-info py-2 d-none">
+                    <i class="bi bi-box-seam me-1"></i>
+                    <strong>묶음 상품 <span id="bundleCount">0</span>건</strong>이 함께 이동됩니다.
+                    <div class="small text-muted mt-1" id="bundleItemsList"></div>
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" id="moveBundleCheck" checked>
+                        <label class="form-check-label fw-bold" for="moveBundleCheck">묶음 전체 이동</label>
+                    </div>
+                </div>
+
+                <!-- PC: 목록 선택 -->
+                <div id="movePC">
+                    <label class="form-label fw-bold small">목록에서 선택</label>
+                    <select id="newLocSelect" class="form-select form-select-lg mb-3">
+                        {% for loc in locations %}
+                        <option value="{{ loc.code }}">{{ loc.code }} - {{ loc.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <button class="btn btn-primary w-100 fw-bold py-2" onclick="confirmMove()">자리 이동 저장</button>
+                </div>
+
+                <!-- 모바일: QR 스캔 -->
+                <div id="moveMobile" class="d-none">
+                    <label class="form-label fw-bold small">📷 장소 QR 코드를 스캔하세요</label>
+                    <div id="moveQrReader" style="width:100%;max-width:320px;max-height:240px;margin:0 auto;overflow:hidden;"></div>
+                    <div id="moveQrStatus" class="text-center mt-2 text-muted small">카메라 준비 중...</div>
+                    <hr>
+                    <details class="mt-2">
+                        <summary class="small text-muted">또는 목록에서 직접 선택</summary>
+                        <select id="newLocSelectMobile" class="form-select form-select-lg mt-2 mb-2">
+                            {% for loc in locations %}
+                            <option value="{{ loc.code }}">{{ loc.code }} - {{ loc.name }}</option>
+                            {% endfor %}
+                        </select>
+                        <button class="btn btn-primary w-100 fw-bold py-2" onclick="confirmMove()">자리 이동 저장</button>
+                    </details>
+                </div>
             </div>
         </div>
     </div>
@@ -295,12 +330,14 @@
 
     function renderTableRows(items) {
         const tbody = document.getElementById('inventoryTableBody');
-        tbody.innerHTML = items.map(it => `
+        tbody.innerHTML = items.map(it => {
+            const bundleBadge = it.bundle_id ? `<span class="badge bg-info text-dark ms-1" title="묶음:${it.bundle_id}">📦</span>` : '';
+            return `
             <tr id="row-${it.item_number}">
                 <td>
                     <input type="checkbox" class="form-check-input item-chk" value="${it.item_number}" onchange="updateSelectedCount()">
                 </td>
-                <td class="fw-bold text-dark fs-6 font-monospace">${it.item_number}</td>
+                <td class="fw-bold text-dark fs-6 font-monospace">${it.item_number}${bundleBadge}</td>
                 <td class="fw-bold text-primary">${escapeHtml(it.customer_name)}</td>
                 <td>
                     <span class="badge bg-success fs-6 px-3 py-2 fw-bold shadow-sm">
@@ -323,8 +360,8 @@
                         삭제
                     </button>
                 </td>
-            </tr>
-        `).join('');
+            </tr>`;
+        }).join('');
     }
 
     function escapeHtml(str) {
@@ -488,37 +525,140 @@
         .catch(err => alert("수정 통신 실패: " + err));
     }
 
-    // 5. 자리 이동 기능
-    function openMoveModal(itemNum, currentLoc) {
+    // 5. 자리 이동 기능 (모바일: QR스캔 / PC: 목록선택 / 번들 이동)
+    const isMobile = ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    let moveQrScanner = null;
+
+    async function openMoveModal(itemNum, currentLoc) {
         document.getElementById('moveItemNum').innerText = itemNum;
         document.getElementById('moveItemHidden').value = itemNum;
-        document.getElementById('newLocSelect').value = currentLoc;
-        new bootstrap.Modal(document.getElementById('moveModal')).show();
+
+        // 번들 정보 조회
+        const bundleBox = document.getElementById('bundleInfoBox');
+        bundleBox.classList.add('d-none');
+        document.getElementById('moveBundleCheck').checked = true;
+
+        try {
+            const res = await fetch(`/api/item/bundle-info?item_number=${encodeURIComponent(itemNum)}`);
+            const bdata = await res.json();
+            if (bdata.has_bundle && bdata.bundle_count > 1) {
+                bundleBox.classList.remove('d-none');
+                document.getElementById('bundleCount').innerText = bdata.bundle_count;
+                document.getElementById('bundleItemsList').innerText =
+                    bdata.bundle_items.map(b => b.item_number).join(', ');
+            }
+        } catch(e) { console.error('Bundle info error:', e); }
+
+        // 모바일/PC 분기
+        const pcDiv = document.getElementById('movePC');
+        const mobDiv = document.getElementById('moveMobile');
+
+        if (isMobile) {
+            pcDiv.classList.add('d-none');
+            mobDiv.classList.remove('d-none');
+            document.getElementById('newLocSelectMobile').value = currentLoc;
+        } else {
+            pcDiv.classList.remove('d-none');
+            mobDiv.classList.add('d-none');
+            document.getElementById('newLocSelect').value = currentLoc;
+        }
+
+        const modal = new bootstrap.Modal(document.getElementById('moveModal'));
+        modal.show();
+
+        // 모바일이면 QR 스캐너 시작
+        if (isMobile) {
+            setTimeout(() => startMoveQrScanner(), 500);
+        }
+
+        // 모달 닫힐 때 스캐너 정리
+        document.getElementById('moveModal').addEventListener('hidden.bs.modal', () => {
+            stopMoveQrScanner();
+        }, { once: true });
+    }
+
+    function startMoveQrScanner() {
+        const readerId = 'moveQrReader';
+        const statusEl = document.getElementById('moveQrStatus');
+        statusEl.innerText = '카메라 준비 중...';
+
+        if (moveQrScanner) {
+            try { moveQrScanner.stop(); } catch(e) {}
+        }
+
+        moveQrScanner = new Html5Qrcode(readerId);
+        moveQrScanner.start(
+            { facingMode: "environment" },
+            { fps: 10, qrbox: { width: 200, height: 200 } },
+            (decodedText) => {
+                // 장소 QR 인식
+                let locCode = decodedText.trim().toUpperCase();
+                if (locCode.startsWith('LOC:')) locCode = locCode.substring(4).trim();
+
+                // 구역-숫자 패턴 확인
+                if (/^[A-Z0-9]+-\d{3,}$/.test(locCode)) {
+                    statusEl.innerHTML = `<span class="text-success fw-bold fs-5">✅ ${locCode} 인식됨!</span>`;
+                    stopMoveQrScanner();
+                    executeMoveApi(locCode);
+                } else {
+                    statusEl.innerHTML = `<span class="text-warning">⚠️ 장소 QR이 아닙니다: ${locCode}</span>`;
+                }
+            },
+            () => {} // ignore scan errors
+        ).then(() => {
+            statusEl.innerText = '📷 장소 QR 코드를 카메라에 비춰주세요';
+        }).catch(err => {
+            statusEl.innerHTML = `<span class="text-danger">카메라 오류: ${err}</span>`;
+            console.error('QR camera error:', err);
+        });
+    }
+
+    function stopMoveQrScanner() {
+        if (moveQrScanner) {
+            try { moveQrScanner.stop(); } catch(e) {}
+            moveQrScanner = null;
+        }
     }
 
     function confirmMove() {
+        // PC 또는 모바일 목록 선택에서 호출
+        let newLoc;
+        if (isMobile) {
+            newLoc = document.getElementById('newLocSelectMobile').value;
+        } else {
+            newLoc = document.getElementById('newLocSelect').value;
+        }
+        executeMoveApi(newLoc);
+    }
+
+    function executeMoveApi(newLoc) {
         const itemNum = document.getElementById('moveItemHidden').value;
-        const newLoc = document.getElementById('newLocSelect').value;
+        const moveBundle = document.getElementById('moveBundleCheck').checked;
         const worker = localStorage.getItem('km_worker') || '작업자';
 
-        fetch('/api/scan', {
+        fetch('/api/item/move', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                qr_text: itemNum,
-                location: newLoc,
+                item_number: itemNum,
+                new_location: newLoc,
+                move_bundle: moveBundle,
                 worker: worker
             })
         })
         .then(res => res.json())
         .then(data => {
             if (data.success) {
-                bootstrap.Modal.getInstance(document.getElementById('moveModal')).hide();
+                const modalEl = document.getElementById('moveModal');
+                const modalInst = bootstrap.Modal.getInstance(modalEl);
+                if (modalInst) modalInst.hide();
+                alert(data.message);
                 fetchInventoryData();
             } else {
                 alert("이동 실패: " + data.message);
             }
-        });
+        })
+        .catch(err => alert("이동 통신 오류: " + err));
     }
 </script>
 {% endblock %}

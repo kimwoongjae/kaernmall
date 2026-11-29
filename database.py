@@ -62,11 +62,18 @@ def init_db():
                 location_code TEXT NOT NULL,
                 status TEXT DEFAULT '보관중',
                 worker TEXT DEFAULT '작업자',
+                bundle_id TEXT DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (location_code) REFERENCES locations(code)
             )
         """)
+
+        # 기존 DB 마이그레이션: bundle_id 컬럼이 없으면 추가
+        try:
+            conn.execute("SELECT bundle_id FROM items LIMIT 1")
+        except Exception:
+            conn.execute("ALTER TABLE items ADD COLUMN bundle_id TEXT DEFAULT NULL")
 
         # 3. 스캔 및 이력 로그 테이블
         conn.execute("""

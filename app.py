@@ -1,6 +1,7 @@
 import os
 import re
 import io
+import uuid
 import socket
 import datetime
 from flask import Flask, render_template, request, jsonify, send_file, redirect, url_for
@@ -142,6 +143,8 @@ def api_scan():
         if pending_items and len(pending_items) > 0:
             saved_items = []
             now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            # 여러 건이면 bundle_id 생성하여 묶음 추적
+            bid = str(uuid.uuid4())[:8] if len(pending_items) > 1 else None
             with conn:
                 for num in pending_items:
                     num_str = str(num).strip()
@@ -149,15 +152,15 @@ def api_scan():
                     if existing:
                         conn.execute("""
                             UPDATE items
-                            SET customer_name = ?, location_code = ?, status = '보관중', worker = ?, updated_at = ?
+                            SET customer_name = ?, location_code = ?, status = '보관중', worker = ?, bundle_id = COALESCE(?, bundle_id), updated_at = ?
                             WHERE item_number = ?
-                        """, (pending_customer, loc_code, worker, now_str, num_str))
+                        """, (pending_customer, loc_code, worker, bid, now_str, num_str))
                         action_text = f"자리이동 ({existing['location_code']} ➡️ {loc_code})"
                     else:
                         conn.execute("""
-                            INSERT INTO items (item_number, customer_name, location_code, status, worker, created_at, updated_at)
-                            VALUES (?, ?, ?, '보관중', ?, ?, ?)
-                        """, (num_str, pending_customer, loc_code, worker, now_str, now_str))
+                            INSERT INTO items (item_number, customer_name, location_code, status, worker, bundle_id, created_at, updated_at)
+                            VALUES (?, ?, ?, '보관중', ?, ?, ?, ?)
+                        """, (num_str, pending_customer, loc_code, worker, bid, now_str, now_str))
                         action_text = f"신규입고 ({loc_code})"
 
                     conn.execute("""
@@ -222,6 +225,8 @@ def api_scan():
     if current_location:
         saved_items = []
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        # 여러 건이면 bundle_id 생성
+        bid = str(uuid.uuid4())[:8] if len(numbers) > 1 else None
 
         with conn:
             for num in numbers:
@@ -229,15 +234,15 @@ def api_scan():
                 if existing:
                     conn.execute("""
                         UPDATE items
-                        SET customer_name = ?, location_code = ?, status = '보관중', worker = ?, updated_at = ?
+                        SET customer_name = ?, location_code = ?, status = '보관중', worker = ?, bundle_id = COALESCE(?, bundle_id), updated_at = ?
                         WHERE item_number = ?
-                    """, (customer_name, current_location, worker, now_str, num))
+                    """, (customer_name, current_location, worker, bid, now_str, num))
                     action_text = f"자리이동 ({existing['location_code']} ➡️ {current_location})"
                 else:
                     conn.execute("""
-                        INSERT INTO items (item_number, customer_name, location_code, status, worker, created_at, updated_at)
-                        VALUES (?, ?, ?, '보관중', ?, ?, ?)
-                    """, (num, customer_name, current_location, worker, now_str, now_str))
+                        INSERT INTO items (item_number, customer_name, location_code, status, worker, bundle_id, created_at, updated_at)
+                        VALUES (?, ?, ?, '보관중', ?, ?, ?, ?)
+                    """, (num, customer_name, current_location, worker, bid, now_str, now_str))
                     action_text = f"신규입고 ({current_location})"
 
                 conn.execute("""
@@ -283,6 +288,18 @@ def api_inventory():
     start_date = request.args.get("start_date", "").strip()
     end_date = request.args.get("end_date", "").strip()
 
+    conn = database.get_connection()
+
+    # ── 번들 검색: query가 있으면 먼저 매칭되는 아이템들의 bundle_id를 수집 ──
+    bundle_ids = set()
+    if query:
+        bid_sql = "SELECT DISTINCT bundle_id FROM items WHERE bundle_id IS NOT NULL AND (item_number LIKE ? OR customer_name LIKE ? OR worker LIKE ?)"
+        wildcard = f"%{query}%"
+        bid_rows = conn.execute(bid_sql, [wildcard, wildcard, wildcard]).fetchall()
+        for r in bid_rows:
+            if r["bundle_id"]:
+                bundle_ids.add(r["bundle_id"])
+
     sql = "SELECT * FROM items WHERE 1=1"
     params = []
 
@@ -303,13 +320,19 @@ def api_inventory():
         params.append(end_date)
 
     if query:
-        sql += " AND (item_number LIKE ? OR customer_name LIKE ? OR worker LIKE ?)"
-        wildcard = f"%{query}%"
-        params.extend([wildcard, wildcard, wildcard])
+        if bundle_ids:
+            # 직접 매칭 OR 같은 bundle_id를 가진 항목 모두 포함
+            placeholders = ",".join(["?" for _ in bundle_ids])
+            sql += f" AND (item_number LIKE ? OR customer_name LIKE ? OR worker LIKE ? OR bundle_id IN ({placeholders}))"
+            wildcard = f"%{query}%"
+            params.extend([wildcard, wildcard, wildcard] + list(bundle_ids))
+        else:
+            sql += " AND (item_number LIKE ? OR customer_name LIKE ? OR worker LIKE ?)"
+            wildcard = f"%{query}%"
+            params.extend([wildcard, wildcard, wildcard])
 
-    sql += " ORDER BY updated_at DESC LIMIT 1000"
+    sql += " ORDER BY bundle_id ASC, updated_at DESC LIMIT 1000"
 
-    conn = database.get_connection()
     rows = conn.execute(sql, params).fetchall()
     conn.close()
 
@@ -360,6 +383,97 @@ def api_item_delete():
                 count += 1
     conn.close()
     return jsonify({"success": True, "count": count, "message": f"상품 {count}건이 삭제되었습니다."})
+
+@app.route("/api/item/move", methods=["POST"])
+def api_item_move():
+    """단일 또는 번들 아이템 자리 이동 (bundle_id가 있으면 묶음 전체 이동)"""
+    data = request.json or {}
+    item_number = str(data.get("item_number", "")).strip()
+    new_location = str(data.get("new_location", "")).strip().upper()
+    move_bundle = data.get("move_bundle", False)
+    worker = str(data.get("worker", "작업자")).strip()
+
+    if not item_number or not new_location:
+        return jsonify({"success": False, "message": "접수번호와 이동할 장소를 모두 입력해주세요."}), 400
+
+    conn = database.get_connection()
+    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    # 보관자리가 locations에 없으면 자동 등록
+    loc_row = conn.execute("SELECT code FROM locations WHERE code = ?", (new_location,)).fetchone()
+    if not loc_row:
+        loc_name, loc_zone = database.parse_location_name(new_location)
+        with conn:
+            conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
+                         (new_location, loc_name, loc_zone))
+
+    # 해당 아이템 조회
+    item = conn.execute("SELECT * FROM items WHERE item_number = ?", (item_number,)).fetchone()
+    if not item:
+        conn.close()
+        return jsonify({"success": False, "message": f"상품 '{item_number}'을 찾을 수 없습니다."}), 404
+
+    moved_items = []
+    old_loc = item["location_code"]
+
+    if move_bundle and item["bundle_id"]:
+        # 번들 전체 이동
+        bundle_id = item["bundle_id"]
+        bundle_rows = conn.execute("SELECT item_number, location_code FROM items WHERE bundle_id = ?", (bundle_id,)).fetchall()
+        with conn:
+            for row in bundle_rows:
+                conn.execute("""
+                    UPDATE items SET location_code = ?, worker = ?, updated_at = ? WHERE item_number = ?
+                """, (new_location, worker, now_str, row["item_number"]))
+                conn.execute("""
+                    INSERT INTO scan_logs (item_number, location_code, action, worker, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                """, (row["item_number"], new_location, f"묶음이동 ({row['location_code']} ➡️ {new_location})", worker, now_str))
+                moved_items.append(row["item_number"])
+    else:
+        # 단일 이동
+        with conn:
+            conn.execute("""
+                UPDATE items SET location_code = ?, worker = ?, updated_at = ? WHERE item_number = ?
+            """, (new_location, worker, now_str, item_number))
+            conn.execute("""
+                INSERT INTO scan_logs (item_number, location_code, action, worker, created_at)
+                VALUES (?, ?, ?, ?, ?)
+            """, (item_number, new_location, f"자리이동 ({old_loc} ➡️ {new_location})", worker, now_str))
+            moved_items.append(item_number)
+
+    conn.close()
+    return jsonify({
+        "success": True,
+        "count": len(moved_items),
+        "items": moved_items,
+        "new_location": new_location,
+        "message": f"✅ {len(moved_items)}건 ➡️ [{new_location}] 이동 완료!"
+    })
+
+@app.route("/api/item/bundle-info", methods=["GET"])
+def api_item_bundle_info():
+    """특정 접수번호의 번들 정보 조회"""
+    item_number = request.args.get("item_number", "").strip()
+    if not item_number:
+        return jsonify({"success": False, "has_bundle": False})
+
+    conn = database.get_connection()
+    item = conn.execute("SELECT bundle_id FROM items WHERE item_number = ?", (item_number,)).fetchone()
+    if not item or not item["bundle_id"]:
+        conn.close()
+        return jsonify({"success": True, "has_bundle": False, "bundle_id": None, "bundle_items": []})
+
+    bundle_rows = conn.execute("SELECT item_number, customer_name, location_code FROM items WHERE bundle_id = ?",
+                               (item["bundle_id"],)).fetchall()
+    conn.close()
+    return jsonify({
+        "success": True,
+        "has_bundle": True,
+        "bundle_id": item["bundle_id"],
+        "bundle_count": len(bundle_rows),
+        "bundle_items": [dict(r) for r in bundle_rows]
+    })
 
 @app.route("/api/item/update", methods=["POST"])
 def api_item_update():
