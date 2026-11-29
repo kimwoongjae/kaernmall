@@ -881,41 +881,6 @@
             alert("서버 통신 오류: " + err);
         });
     }
-            return;
-        }
-
-        const selectedZones = [];
-        document.querySelectorAll('.rack-zone-chk:checked').forEach(cb => {
-            selectedZones.push(cb.value);
-        });
-
-        if (selectedZones.length === 0) {
-            alert("생성 대상 구역을 최소 1개 이상 선택해주세요.");
-            return;
-        }
-
-        if (!confirm(`${rackVal}00번대 렉의 모든 자리(1~5층, 박스 0~3)를 ${selectedZones.join(', ')}구역에 자동 일괄 생성하시겠습니까?`)) {
-            return;
-        }
-
-        fetch('/api/locations/generate_rack', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rack: rackVal, zones: selectedZones })
-        })
-        .then(res => res.json())
-        .then(data => {
-            if (data.success) {
-                alert("🎉 " + data.message);
-                location.reload();
-            } else {
-                alert("생성 실패: " + data.message);
-            }
-        })
-        .catch(err => {
-            alert("서버 통신 오류: " + err);
-        });
-    }
 
     // 2. 렉(100번대) 일괄 삭제
     function executeRackBatchDelete() {
