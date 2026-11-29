@@ -60,11 +60,14 @@ def locations():
             parts = code.split("-", 1)
             if parts[0]:
                 zones_set.add(parts[0])
-            if parts[1] and parts[1][0].isdigit():
-                racks_set.add(parts[1][0])
+            if parts[1] and len(parts[1]) >= 2:
+                # 뒤에서 2자리(층+박스)를 제외한 앞 부분이 렉 번호
+                rack_part = parts[1][:-2] if len(parts[1]) > 2 else parts[1][0]
+                if rack_part and rack_part.isdigit():
+                    racks_set.add(rack_part)
 
     zones = sorted(list(zones_set)) if zones_set else ["A", "B"]
-    racks = sorted(list(racks_set)) if racks_set else ["1", "2", "3", "4", "5"]
+    racks = sorted(list(racks_set), key=lambda x: int(x)) if racks_set else ["1", "2", "3", "4", "5"]
 
     return render_template("locations.html", locations=loc_list, zones=zones, racks=racks)
 
@@ -625,11 +628,11 @@ def api_locations_delete():
 
 @app.route("/api/locations/generate_rack", methods=["POST"])
 def api_locations_generate_rack():
-    """특정 렉 번호(예: 6번 렉 / 600번대)를 구역별 1~5층, 0~3번 박스로 자동 일괄 생성"""
+    """특정 렉 번호(예: 6번 렉 / 600번대, 10번 렉 / 1000번대)를 구역별 1~5층, 0~3번 박스로 자동 일괄 생성"""
     data = request.json or {}
     rack_val = str(data.get("rack", "")).strip()
     m = re.search(r'\d+', rack_val)
-    rack_num = m.group(0)[0] if m else "6"
+    rack_num = m.group(0) if m else "6"
 
     # 대상 구역들 (기본 A, B 또는 기존 DB에 있는 구역들)
     conn = database.get_connection()
