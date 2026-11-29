@@ -53,6 +53,11 @@
             background: #fff !important;
             overflow: hidden !important;
         }
+        /* 인쇄 시 display:none으로 숨겨진 요소는 절대 출력되지 않도록 보장 */
+        .print-container .location-label-card[style*="display: none"],
+        .print-container .location-label-card[style*="display:none"] {
+            display: none !important;
+        }
     }
     .rule-badge {
         font-family: monospace;
@@ -593,24 +598,51 @@
 
     function printFilteredLabels() {
         const query = document.getElementById('locSearchInput').value.trim().toUpperCase();
-        const printCards = document.querySelectorAll('.print-loc-card');
+        const printArea = document.getElementById('printArea');
+        if (!printArea) return;
 
-        printCards.forEach(card => {
-            const code = card.dataset.code.toUpperCase();
-            const zone = card.dataset.zone;
-            const rack = card.dataset.rack;
+        // 현재 화면에서 필터링된 모든 카드(loc-card-item)를 읽어와 인쇄 영역에 직접 구성
+        const visibleCards = document.querySelectorAll('.loc-card-item');
+        let htmlContent = '';
+        let count = 0;
+
+        visibleCards.forEach(card => {
+            const code = card.dataset.code ? card.dataset.code.toUpperCase() : '';
+            const zone = card.dataset.zone || '';
+            const rack = card.dataset.rack || '';
 
             let matchZone = !filterZone || code.startsWith(filterZone + '-') || zone === (filterZone + '구역');
             let matchRack = !filterRack || rack === filterRack;
             let matchQuery = !query || code.includes(query);
 
             if (matchZone && matchRack && matchQuery) {
-                card.style.display = 'flex';
-            } else {
-                card.style.display = 'none';
+                const nameElem = card.querySelector('small');
+                const name = nameElem ? nameElem.innerText.trim() : '';
+                htmlContent += `
+                    <div class="location-label-card">
+                        <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-right: 2mm; overflow: hidden;">
+                            <div style="font-size: 13pt; font-weight: 900; line-height: 1; color: #000; letter-spacing: -0.5px; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
+                                ${code}
+                            </div>
+                            <div style="font-size: 7.5pt; font-weight: 700; color: #222; margin-top: 1mm; line-height: 1.1; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
+                                ${name}
+                            </div>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                            <img src="/qr/LOC:${code}" alt="QR" style="width: 17mm; height: 17mm; object-fit: contain; display: block;">
+                        </div>
+                    </div>
+                `;
+                count++;
             }
         });
 
+        if (count === 0) {
+            alert("현재 선택된 구역/렉 조건에 해당하는 보관 장소가 없습니다.");
+            return;
+        }
+
+        printArea.innerHTML = htmlContent;
         window.print();
         location.reload();
     }
