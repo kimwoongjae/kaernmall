@@ -424,6 +424,7 @@
                     cancelPendingItem(); // 대기 카드 해제
 
                     let savedLoc = data.location;
+                    let savedLocName = data.location_name || savedLoc;
                     let numListStr = data.items.map(it => it.item_number).join(', ');
                     addFeedItem({
                         title: `✅ ${data.customer} (접수번호: ${numListStr})`,
@@ -433,17 +434,25 @@
                         time: new Date().toLocaleTimeString()
                     });
 
-                    // 핵심: [건별 1:1 매칭 모드]일 때는 입고 저장 즉시 이전 장소 정보를 깨끗하게 자동 리셋!
+                    // 저장된 장소 정보를 녹색 카드로 표시 (어떤 모드든 먼저 보여줌)
+                    if (savedLoc) {
+                        document.getElementById('activeLocCode').innerText = savedLoc;
+                        document.getElementById('activeLocName').innerText = savedLocName;
+                        document.getElementById('activeLocCard').style.display = 'block';
+                    }
+
+                    // [건별 1:1 매칭 모드] → 3초간 장소 표시 후 자동 리셋
                     if (scanMode === 'auto_reset') {
-                        clearLocation();
+                        currentLocation = '';
+                        currentLocationName = '';
+                        setTimeout(() => {
+                            document.getElementById('activeLocCard').style.display = 'none';
+                        }, 3000);
                     } else {
-                        // 동일 장소 연속 모드인 경우에만 장소 유지 표시
-                        if (data.location) {
-                            currentLocation = data.location;
-                            if (data.location_name) currentLocationName = data.location_name;
-                            document.getElementById('activeLocCode').innerText = currentLocation;
-                            document.getElementById('activeLocName').innerText = currentLocationName || '';
-                            document.getElementById('activeLocCard').style.display = 'block';
+                        // 동일 장소 연속 모드 → 장소 유지
+                        if (savedLoc) {
+                            currentLocation = savedLoc;
+                            currentLocationName = savedLocName;
                         }
                     }
                 }
