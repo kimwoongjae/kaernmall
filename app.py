@@ -209,7 +209,7 @@ def api_scan():
     # 2. 스캔된 텍스트가 [상품 라벨지 QR] 인 경우
     lines = [line.strip() for line in scanned_text.splitlines() if line.strip()]
     numbers = []
-    customer_name = "고객"
+    customer_name = pending_customer if (pending_customer and pending_customer != "고객") else "고객"
 
     for line in lines:
         cleaned_num = re.sub(r'[^0-9]', '', line)
