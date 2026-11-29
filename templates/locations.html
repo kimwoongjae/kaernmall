@@ -439,7 +439,10 @@
 
                             <!-- 1-2. 1000번대 (열) -->
                             <div class="col-4">
-                                <label class="form-label small fw-bold mb-1">1000번대(열)</label>
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label small fw-bold mb-0">1000번대(열)</label>
+                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size: 0.68rem;" onclick="addCustomOption('selRow', '추가할 열 번호(숫자 1자리)를 입력하세요:', 'selRow', '열')">+추가</button>
+                                </div>
                                 <select id="selRow" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                     {% for rw in rows %}
                                     <option value="{{ rw }}">{{ rw }}열</option>
@@ -452,7 +455,10 @@
 
                             <!-- 2. 100번대 (렉) -->
                             <div class="col-4">
-                                <label class="form-label small fw-bold mb-1">100번대(렉)</label>
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label small fw-bold mb-0">100번대(렉)</label>
+                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size: 0.68rem;" onclick="addCustomOption('selRack', '추가할 렉 번호(숫자 1자리)를 입력하세요:', 'selRack', '번 렉')">+추가</button>
+                                </div>
                                 <select id="selRack" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                     {% for r in racks %}
                                     <option value="{{ r }}">{{ r }}번 렉</option>
@@ -462,7 +468,10 @@
 
                             <!-- 3. 10번대 (층수) -->
                             <div class="col-6">
-                                <label class="form-label small fw-bold mb-1">10번대 (층수)</label>
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label small fw-bold mb-0">10번대 (층수)</label>
+                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size: 0.68rem;" onclick="addCustomOption('selFloor', '추가할 층수 번호를 입력하세요:', 'selFloor', '층')">+추가</button>
+                                </div>
                                 <select id="selFloor" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                     <option value="1" selected>1층</option>
                                     <option value="2">2층</option>
@@ -475,7 +484,10 @@
 
                             <!-- 4. 1번대 (세부 박스 번호) -->
                             <div class="col-6">
-                                <label class="form-label small fw-bold mb-1">1번대 (세부 박스)</label>
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label small fw-bold mb-0">1번대 (세부 박스)</label>
+                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size: 0.68rem;" onclick="addCustomOption('selBox', '추가할 박스 번호를 입력하세요:', 'selBox', '번 박스')">+추가</button>
+                                </div>
                                 <select id="selBox" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                     <option value="0" selected>0 (통선반)</option>
                                     <option value="1">1 (1번 박스)</option>
@@ -1143,10 +1155,11 @@
             payload = { code: code, name: name };
         } else {
             const zone = document.getElementById('selZone').value;
+            const row = document.getElementById('selRow').value;
             const rack = document.getElementById('selRack').value;
             const floor = document.getElementById('selFloor').value;
             const box = document.getElementById('selBox').value;
-            payload = { zone: zone, rack: rack, floor: floor, box: box };
+            payload = { zone: zone, row: row, rack: rack, floor: floor, box: box };
         }
 
         fetch('/api/locations/add', {

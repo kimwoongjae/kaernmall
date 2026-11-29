@@ -585,11 +585,13 @@ def api_locations_add():
             name, zone = database.parse_location_name(code)
     else:
         zone_val = data.get("zone", "A").strip().upper()
-        rack_val = data.get("rack", "1").strip()
-        floor_val = data.get("floor", "1").strip()
-        box_val = data.get("box", "0").strip()
+        row_val = str(data.get("row", "1")).strip()
+        rack_val = str(data.get("rack", "1")).strip()
+        floor_val = str(data.get("floor", "1")).strip()
+        box_val = str(data.get("box", "0")).strip()
 
-        code = f"{zone_val}-{rack_val}{floor_val}{box_val}"
+        # 4자리 코드 체계 (열 + 렉 + 층 + 박스)
+        code = f"{zone_val}-{row_val}{rack_val}{floor_val}{box_val}"
         if custom_name:
             name = custom_name
             zone = f"{zone_val}구역"
