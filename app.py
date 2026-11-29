@@ -49,9 +49,23 @@ def inventory():
 def locations():
     conn = database.get_connection()
     loc_list = conn.execute("SELECT code, name, zone FROM locations ORDER BY code ASC").fetchall()
-    zones = conn.execute("SELECT DISTINCT zone FROM locations WHERE zone IS NOT NULL AND zone != '' ORDER BY zone ASC").fetchall()
     conn.close()
-    return render_template("locations.html", locations=loc_list, zones=[z["zone"] for z in zones])
+
+    zones_set = set()
+    racks_set = set()
+    for l in loc_list:
+        code = l["code"]
+        if "-" in code:
+            parts = code.split("-", 1)
+            if parts[0]:
+                zones_set.add(parts[0])
+            if parts[1] and parts[1][0].isdigit():
+                racks_set.add(parts[1][0])
+
+    zones = sorted(list(zones_set)) if zones_set else ["A", "B"]
+    racks = sorted(list(racks_set)) if racks_set else ["1", "2", "3", "4", "5"]
+
+    return render_template("locations.html", locations=loc_list, zones=zones, racks=racks)
 
 # --------------------------------------------------------------------------
 # QR 코드 실시간 이미지 생성 라우트
@@ -494,6 +508,112 @@ def api_locations_delete():
                 count += 1
     conn.close()
     return jsonify({"success": True, "count": count, "message": f"장소 {count}곳이 삭제되었습니다."})
+
+@app.route("/api/locations/generate_rack", methods=["POST"])
+def api_locations_generate_rack():
+    """특정 렉 번호(예: 6번 렉 / 600번대)를 구역별 1~5층, 0~3번 박스로 자동 일괄 생성"""
+    data = request.json or {}
+    rack_val = str(data.get("rack", "")).strip()
+    m = re.search(r'\d+', rack_val)
+    rack_num = m.group(0)[0] if m else "6"
+
+    # 대상 구역들 (기본 A, B 또는 기존 DB에 있는 구역들)
+    conn = database.get_connection()
+    target_zones = data.get("zones", [])
+    if isinstance(target_zones, str):
+        target_zones = [target_zones]
+    if not target_zones:
+        db_zones = conn.execute("SELECT DISTINCT SUBSTR(code, 1, INSTR(code, '-') - 1) as z FROM locations WHERE code LIKE '%-%'").fetchall()
+        target_zones = [z["z"] for z in db_zones if z["z"]]
+        if not target_zones:
+            target_zones = ["A", "B"]
+
+    max_floor = int(data.get("max_floor", 5))
+    max_box = int(data.get("max_box", 3))
+
+    count = 0
+    with conn:
+        for z in target_zones:
+            z_clean = str(z).strip().upper().replace("구역", "")
+            if not z_clean:
+                continue
+            for floor_num in range(1, max_floor + 1):
+                for box_num in range(0, max_box + 1):
+                    code = f"{z_clean}-{rack_num}{floor_num}{box_num}"
+                    name, zone_name = database.parse_location_name(code)
+                    conn.execute("INSERT OR REPLACE INTO locations (code, name, zone) VALUES (?, ?, ?)",
+                                 (code, name, zone_name))
+                    count += 1
+    conn.close()
+    return jsonify({
+        "success": True,
+        "count": count,
+        "rack": rack_num,
+        "message": f"{', '.join(target_zones)}구역에 {rack_num}00번대 렉 (1~{max_floor}층, 박스 0~{max_box}번) 총 {count}개 자리가 일괄 생성되었습니다!"
+    })
+
+@app.route("/api/locations/generate_zone", methods=["POST"])
+def api_locations_generate_zone():
+    """새로운 구역(예: C구역)을 기존 렉/층/박스 세트와 함께 자동 일괄 생성"""
+    data = request.json or {}
+    zone_val = str(data.get("zone", "")).strip().upper().replace("구역", "")
+    if not zone_val:
+        return jsonify({"success": False, "message": "생성할 구역 영문/기호를 입력해주세요."}), 400
+
+    conn = database.get_connection()
+    # 현재 DB에 존재하는 모든 렉 번호 가져오기 (없으면 1~5)
+    existing_racks = conn.execute("SELECT DISTINCT SUBSTR(SUBSTR(code, INSTR(code, '-') + 1), 1, 1) as r FROM locations WHERE code LIKE '%-%'").fetchall()
+    rack_nums = sorted(list(set(r["r"] for r in existing_racks if r["r"] and r["r"].isdigit())))
+    if not rack_nums:
+        rack_nums = ["1", "2", "3", "4", "5"]
+
+    count = 0
+    with conn:
+        for r in rack_nums:
+            for floor_num in range(1, 6):
+                for box_num in [0, 1, 2, 3]:
+                    code = f"{zone_val}-{r}{floor_num}{box_num}"
+                    name, zone_name = database.parse_location_name(code)
+                    conn.execute("INSERT OR REPLACE INTO locations (code, name, zone) VALUES (?, ?, ?)",
+                                 (code, name, zone_name))
+                    count += 1
+    conn.close()
+    return jsonify({
+        "success": True,
+        "count": count,
+        "zone": zone_val,
+        "message": f"'{zone_val}구역'에 렉({', '.join(rack_nums)}00번대) 총 {count}개 자리가 일괄 생성되었습니다!"
+    })
+
+@app.route("/api/locations/delete_group", methods=["POST"])
+def api_locations_delete_group():
+    """특정 렉 번호(예: 600번대 전체) 또는 특정 구역(예: C구역 전체) 일괄 삭제"""
+    data = request.json or {}
+    del_type = data.get("type", "")
+    target = str(data.get("target", "")).strip().upper()
+
+    if not target:
+        return jsonify({"success": False, "message": "삭제할 대상이 없습니다."}), 400
+
+    conn = database.get_connection()
+    count = 0
+    with conn:
+        if del_type == "rack":
+            m = re.search(r'\d+', target)
+            rack_digit = m.group(0)[0] if m else target[0]
+            cur = conn.execute("DELETE FROM locations WHERE code LIKE ?", (f"%-{rack_digit}%",))
+            count = cur.rowcount
+            msg = f"{rack_digit}00번대 렉 전체 {count}개 자리가 일괄 삭제되었습니다."
+        elif del_type == "zone":
+            zone_clean = target.replace("구역", "")
+            cur = conn.execute("DELETE FROM locations WHERE code LIKE ? OR zone LIKE ?", (f"{zone_clean}-%", f"{zone_clean}%"))
+            count = cur.rowcount
+            msg = f"{zone_clean}구역 전체 {count}개 자리가 일괄 삭제되었습니다."
+        else:
+            conn.close()
+            return jsonify({"success": False, "message": "알 수 없는 삭제 형식입니다."}), 400
+    conn.close()
+    return jsonify({"success": True, "count": count, "message": msg})
 
 @app.route("/api/locations/generate_standard", methods=["POST"])
 def api_locations_generate_standard():
