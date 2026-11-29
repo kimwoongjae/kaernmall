@@ -111,6 +111,26 @@
     </div>
 </div>
 
+<!-- 2-1. 동일 장소 연속입고 모드: 접수번호 텍스트 직접 입력 + 저장 -->
+<div id="quickTextInput" class="card p-3 mb-3 shadow-sm border-success" style="display:none;">
+    <div class="d-flex align-items-center mb-2">
+        <i class="bi bi-keyboard-fill text-success fs-5 me-2"></i>
+        <span class="fw-bold text-dark">접수번호 직접 입력 (연속입고)</span>
+    </div>
+    <div class="input-group input-group-lg">
+        <input type="text" id="quickItemNumber" class="form-control fw-bold font-monospace" 
+               placeholder="접수번호 입력 (예: 1087625)" 
+               onkeyup="if(event.key==='Enter') quickSaveItem()">
+        <input type="text" id="quickCustomerName" class="form-control" 
+               placeholder="고객명" style="max-width:120px;"
+               onkeyup="if(event.key==='Enter') quickSaveItem()">
+        <button class="btn btn-success fw-bold px-4" onclick="quickSaveItem()">
+            <i class="bi bi-check-circle-fill me-1"></i>저장
+        </button>
+    </div>
+    <div class="small text-muted mt-1" id="quickSaveHint">장소를 먼저 스캔한 후 접수번호를 입력하고 저장하세요.</div>
+</div>
+
 <!-- 3. 카메라 QR 스캐너 메인 영역 -->
 <div class="card p-3 mb-3 shadow-sm">
     <div class="d-flex justify-content-between align-items-center mb-2">
@@ -192,12 +212,72 @@
             keepBtn.className = 'btn btn-outline-secondary scan-mode-btn';
             descText.innerHTML = '💡 <strong>[건별 1:1 매칭]:</strong> [상품 QR ➡️ 장소 QR] 스캔 시 입고 완료 후 장소가 <strong>즉시 자동 리셋</strong>되어 다음 상품 스캔 시 절대 꼬이지 않습니다.';
             document.getElementById('activeLocModeHint').innerText = '상품 매칭 즉시 자동 리셋됨';
+            document.getElementById('quickTextInput').style.display = 'none';
         } else {
             autoBtn.className = 'btn btn-outline-secondary scan-mode-btn';
             keepBtn.className = 'btn btn-success active scan-mode-btn';
-            descText.innerHTML = '📌 <strong>[동일 장소 연속입고]:</strong> 선반 장소를 고정해두고 여러 상품을 연달아 스캔할 때 사용합니다. (장소 유지)';
+            descText.innerHTML = '📌 <strong>[동일 장소 연속입고]:</strong> 선반 장소를 고정해두고 여러 상품을 연달아 스캔하거나 <strong>접수번호를 직접 입력</strong>할 때 사용합니다. (장소 유지)';
             document.getElementById('activeLocModeHint').innerText = '연속 입고 모드 (장소 유지됨)';
+            document.getElementById('quickTextInput').style.display = 'block';
         }
+    }
+
+    // 접수번호 직접 입력 저장 (동일 장소 연속입고 모드)
+    function quickSaveItem() {
+        const numInput = document.getElementById('quickItemNumber');
+        const custInput = document.getElementById('quickCustomerName');
+        const hintEl = document.getElementById('quickSaveHint');
+        const itemNum = numInput.value.trim();
+        const custName = custInput.value.trim() || '고객';
+
+        if (!itemNum) {
+            hintEl.innerHTML = '<span class="text-danger fw-bold">❌ 접수번호를 입력해주세요.</span>';
+            numInput.focus();
+            return;
+        }
+        if (!currentLocation) {
+            hintEl.innerHTML = '<span class="text-danger fw-bold">❌ 먼저 장소 QR을 스캔해주세요!</span>';
+            return;
+        }
+
+        hintEl.innerHTML = '<span class="text-primary">저장 중...</span>';
+
+        fetch('/api/scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                qr_text: itemNum,
+                location: currentLocation,
+                worker: currentWorker,
+                pending_items: [],
+                pending_customer: custName
+            })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                playBeep('success');
+                vibrate([120, 60, 120]);
+                hintEl.innerHTML = `<span class="text-success fw-bold">✅ ${custName} (${itemNum}) ➡️ [${currentLocation}] 저장 완료!</span>`;
+                numInput.value = '';
+                numInput.focus();
+
+                addFeedItem({
+                    title: `✅ ${data.customer || custName} (접수번호: ${itemNum})`,
+                    sub: `보관장소: <strong>[ ${currentLocation} ]</strong> | 작업자: ${currentWorker}`,
+                    badge: '저장완료',
+                    badgeClass: 'bg-success',
+                    time: new Date().toLocaleTimeString()
+                });
+            } else {
+                playBeep('error');
+                hintEl.innerHTML = `<span class="text-danger fw-bold">❌ ${data.message}</span>`;
+            }
+        })
+        .catch(err => {
+            playBeep('error');
+            hintEl.innerHTML = `<span class="text-danger fw-bold">❌ 통신 오류: ${err}</span>`;
+        });
     }
 
     // Web Audio API Synthesizer (사운드 효과)
