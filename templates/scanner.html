@@ -8,6 +8,9 @@
 <style>
     #reader {
         width: 100%;
+        max-width: 320px;
+        max-height: 240px;
+        margin: 0 auto;
         border-radius: 14px;
         overflow: hidden;
         border: 2px dashed #0d6efd;
@@ -15,6 +18,12 @@
     }
     #reader video {
         border-radius: 12px;
+        max-height: 235px !important;
+        object-fit: cover;
+    }
+    .scan-mode-btn.active {
+        font-weight: bold;
+        box-shadow: inset 0 2px 4px rgba(0,0,0,0.15);
     }
     .pending-item-card {
         background: linear-gradient(135deg, #0d6efd, #0dcaf0);
@@ -46,33 +55,54 @@
 {% endblock %}
 
 {% block content %}
-<!-- 1. 상품 먼저 스캔 시 나타나는 대기 상태 알림 카드 -->
-<div id="pendingItemCard" class="card p-3 mb-3 pending-item-card shadow" style="display:none;">
-    <div class="d-flex justify-content-between align-items-center mb-1">
-        <span class="badge bg-warning text-dark fw-bold"><i class="bi bi-hourglass-split me-1"></i>상품 인식됨 ➡️ 장소 QR을 비추세요</span>
-        <button class="btn btn-sm btn-link text-white p-0 text-decoration-none fw-bold" onclick="cancelPendingItem()">✕ 취소</button>
-    </div>
+<!-- 스캔 작업 모드 선택 바 (패턴 1 vs 패턴 2) -->
+<div class="card p-2 mb-3 shadow-sm bg-light border">
     <div class="d-flex justify-content-between align-items-center">
+        <span class="small fw-bold text-dark"><i class="bi bi-sliders2-vertical text-primary me-1"></i>스캔 작업 방식:</span>
+        <div class="btn-group btn-group-sm" role="group">
+            <button type="button" class="btn btn-primary active scan-mode-btn" id="modeAutoResetBtn" onclick="setScanMode('auto_reset')">
+                <i class="bi bi-arrow-repeat me-1"></i>건별 1:1 매칭 (자동리셋)
+            </button>
+            <button type="button" class="btn btn-outline-secondary scan-mode-btn" id="modeLocKeepBtn" onclick="setScanMode('loc_keep')">
+                <i class="bi bi-pin-angle-fill me-1"></i>동일 장소 연속입고
+            </button>
+        </div>
+    </div>
+    <div class="small text-muted mt-1" id="modeDescText" style="font-size: 0.82rem;">
+        💡 <strong>[건별 1:1 매칭]:</strong> [상품 QR ➡️ 장소 QR] 스캔 시 입고 완료 후 장소가 <strong>즉시 자동 리셋</strong>되어 다음 상품 스캔 시 절대 꼬이지 않습니다.
+    </div>
+</div>
+
+<!-- 1. 상품 먼저 스캔 시 나타나는 대기 상태 알림 카드 (크고 선명하게) -->
+<div id="pendingItemCard" class="card p-3 mb-3 pending-item-card shadow border-0" style="display:none;">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="badge bg-warning text-dark fw-bold fs-6 px-3 py-1"><i class="bi bi-hourglass-split me-1"></i>1단계: 상품 인식 완료 ➡️ 장소 QR을 비추세요</span>
+        <button class="btn btn-sm btn-outline-light px-2 py-0 fw-bold" onclick="cancelPendingItem()">✕ 취소</button>
+    </div>
+    <div class="d-flex justify-content-between align-items-center bg-white bg-opacity-10 p-2 rounded">
         <div>
-            <h4 class="mb-0 fw-bold" id="pendingCustomerName">고객명</h4>
-            <div class="small fw-bold text-white" id="pendingNumbersList">접수번호: -</div>
+            <h3 class="mb-1 fw-black text-white" id="pendingCustomerName" style="letter-spacing: -0.5px;">고객명</h3>
+            <div class="fs-6 fw-bold text-warning" id="pendingNumbersList">접수번호: -</div>
         </div>
         <div class="text-end">
-            <span class="badge bg-light text-primary fs-5 px-3 py-2 fw-bold" id="pendingCountBadge">1건</span>
-            <div class="small text-warning fw-bold mt-1">👉 선반 QR 스캔!</div>
+            <span class="badge bg-white text-primary fs-4 px-3 py-2 fw-bold" id="pendingCountBadge">1건</span>
+            <div class="small text-white fw-bold mt-1 animate-pulse">👉 보관장소 QR 스캔!</div>
         </div>
     </div>
 </div>
 
-<!-- 2. 장소 QR 스캔 시 나타나는 현재 장소 알림 배너 (선택 사항) -->
-<div id="activeLocCard" class="card p-2 mb-3 active-loc-card shadow-sm" style="display:none;">
+<!-- 2. 장소 QR 인식 시 나타나는 녹색 알림 배너 (크고 선명하게 표시) -->
+<div id="activeLocCard" class="card p-3 mb-3 active-loc-card shadow border-0" style="display:none;">
     <div class="d-flex justify-content-between align-items-center">
-        <div class="d-flex align-items-center">
-            <span class="badge bg-white text-success fw-bold fs-6 me-2" id="activeLocCode">A-110</span>
-            <span class="small text-white fw-bold" id="activeLocName">A구역 1번 렉 1층</span>
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-white text-success fw-black fs-4 px-3 py-1 shadow-sm" id="activeLocCode" style="letter-spacing: -0.5px;">A-110</span>
+            <div>
+                <div class="fs-5 fw-bold text-white lh-sm" id="activeLocName">A구역 1번 렉 1층</div>
+                <div class="small text-white text-opacity-75" id="activeLocModeHint">현재 보관 장소로 설정됨</div>
+            </div>
         </div>
-        <button class="btn btn-sm btn-outline-light py-0 px-2 fw-bold" onclick="clearLocation()" title="장소 초기화">
-            ✕ 비우기
+        <button class="btn btn-light text-danger btn-sm py-1 px-3 fw-bold shadow-sm" onclick="clearLocation()" title="장소 초기화">
+            <i class="bi bi-x-circle me-1"></i>장소 리셋
         </button>
     </div>
 </div>
@@ -142,6 +172,29 @@
 
     let pendingItems = [];
     let pendingCustomer = '';
+    // 스캔 모드: 'auto_reset' (건별 1:1 매칭 후 자동 장소 리셋), 'loc_keep' (동일 장소 연속입고)
+    let scanMode = localStorage.getItem('km_scan_mode') || 'auto_reset';
+
+    function setScanMode(mode) {
+        scanMode = mode;
+        localStorage.setItem('km_scan_mode', mode);
+
+        const autoBtn = document.getElementById('modeAutoResetBtn');
+        const keepBtn = document.getElementById('modeLocKeepBtn');
+        const descText = document.getElementById('modeDescText');
+
+        if (mode === 'auto_reset') {
+            autoBtn.className = 'btn btn-primary active scan-mode-btn';
+            keepBtn.className = 'btn btn-outline-secondary scan-mode-btn';
+            descText.innerHTML = '💡 <strong>[건별 1:1 매칭]:</strong> [상품 QR ➡️ 장소 QR] 스캔 시 입고 완료 후 장소가 <strong>즉시 자동 리셋</strong>되어 다음 상품 스캔 시 절대 꼬이지 않습니다.';
+            document.getElementById('activeLocModeHint').innerText = '상품 매칭 즉시 자동 리셋됨';
+        } else {
+            autoBtn.className = 'btn btn-outline-secondary scan-mode-btn';
+            keepBtn.className = 'btn btn-success active scan-mode-btn';
+            descText.innerHTML = '📌 <strong>[동일 장소 연속입고]:</strong> 선반 장소를 고정해두고 여러 상품을 연달아 스캔할 때 사용합니다. (장소 유지)';
+            document.getElementById('activeLocModeHint').innerText = '연속 입고 모드 (장소 유지됨)';
+        }
+    }
 
     // Web Audio API Synthesizer (사운드 효과)
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -195,6 +248,7 @@
             badge.onclick = changeWorker;
             badge.style.cursor = 'pointer';
         }
+        setScanMode(scanMode);
         // 페이지 로드/새로고침 시 최근 스캔 내역 10건 자동 복원 표시
         loadRecentScans();
     });
@@ -265,7 +319,8 @@
         readerEl.style.display = 'block';
 
         html5QrCode = new Html5Qrcode("reader");
-        const config = { fps: 12, qrbox: { width: 250, height: 250 } };
+        // 스마트폰에서 너무 크지 않고 딱 적당하게 스캔 가능한 뷰파인더 규격
+        const config = { fps: 15, qrbox: { width: 180, height: 180 }, aspectRatio: 1.333333 };
 
         html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess)
             .then(() => {
@@ -364,22 +419,29 @@
                     vibrate([120, 60, 120]);
                     cancelPendingItem(); // 대기 카드 해제
 
-                    if (data.location) {
-                        currentLocation = data.location;
-                        if (data.location_name) currentLocationName = data.location_name;
-                        document.getElementById('activeLocCode').innerText = currentLocation;
-                        document.getElementById('activeLocName').innerText = currentLocationName || '';
-                        document.getElementById('activeLocCard').style.display = 'block';
-                    }
-
+                    let savedLoc = data.location;
                     let numListStr = data.items.map(it => it.item_number).join(', ');
                     addFeedItem({
                         title: `✅ ${data.customer} (접수번호: ${numListStr})`,
-                        sub: `보관장소: <strong>[ ${data.location} ]</strong> | 총 ${data.count}건 | 작업자: ${currentWorker}`,
+                        sub: `보관장소: <strong>[ ${savedLoc} ]</strong> | 총 ${data.count}건 | 작업자: ${currentWorker}`,
                         badge: `${data.count}건 저장완료`,
                         badgeClass: 'bg-success',
                         time: new Date().toLocaleTimeString()
                     });
+
+                    // 핵심: [건별 1:1 매칭 모드]일 때는 입고 저장 즉시 이전 장소 정보를 깨끗하게 자동 리셋!
+                    if (scanMode === 'auto_reset') {
+                        clearLocation();
+                    } else {
+                        // 동일 장소 연속 모드인 경우에만 장소 유지 표시
+                        if (data.location) {
+                            currentLocation = data.location;
+                            if (data.location_name) currentLocationName = data.location_name;
+                            document.getElementById('activeLocCode').innerText = currentLocation;
+                            document.getElementById('activeLocName').innerText = currentLocationName || '';
+                            document.getElementById('activeLocCard').style.display = 'block';
+                        }
+                    }
                 }
             } else {
                 playBeep('error');
