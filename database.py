@@ -15,7 +15,7 @@ def parse_location_name(code):
     - 1000번대: 렉 열 번호 (1열, 2열, 3열...)
     - 100번대: 열 내 렉 순번 (1번, 2번, 3번...)
     - 10번대: 층수 (1층, 2층, 3층...)
-    - 1번대: 0은 통선반, 1 이상은 층 내 세부 박스 번호
+    - 1번대: 1~9는 층 내 세부 박스 번호
     """
     code_clean = code.strip().upper()
     if code_clean.startswith("LOC:"):
@@ -105,13 +105,13 @@ def init_db():
 
         # 기존 장소 코드는 시작 시 자동 삭제하지 않습니다. 데이터 보존을 우선합니다.
 
-        # 표준 자리 생성 (A, B구역 / 1열 / 1~5번 렉 / 1~5층 / 0~3번 박스) — 4자리 코드
+        # 표준 자리 생성 (A, B구역 / 1열 / 1~5번 렉 / 1~5층 / 1~3번 박스) — 4자리 코드
         standard_locations = []
         for zone_char in ['A', 'B']:
             for row_num in range(1, 2):   # 1000번대: 1열
                 for rack_num in range(1, 6):  # 100번대: 1~5번 렉
                     for floor_num in range(1, 6):  # 10번대: 1~5층
-                        for box_num in [0, 1, 2, 3]:  # 1번대: 0=통선반, 1~3번 박스
+                        for box_num in [1, 2, 3]:
                             code = f"{zone_char}-{row_num}{rack_num}{floor_num}{box_num}"
                             name, zone = parse_location_name(code)
                             standard_locations.append((code, name, zone))

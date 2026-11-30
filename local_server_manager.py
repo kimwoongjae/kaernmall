@@ -35,6 +35,8 @@ VENV_DIR = RUNTIME_DIR / "venv"
 VENV_PYTHON = VENV_DIR / "Scripts" / "python.exe"
 TUNNEL_LOG = LOG_DIR / "cloudflared.log"
 URL_FILE = SCRIPT_DIR / "public_url.txt"
+STOP_REQUEST_FILE = RUNTIME_DIR / "stop.request"
+MANAGER_PID_FILE = RUNTIME_DIR / "manager.pid"
 
 server_process: subprocess.Popen | None = None
 tunnel_process: subprocess.Popen | None = None
@@ -343,6 +345,8 @@ def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ensure_runtime()
+    STOP_REQUEST_FILE.unlink(missing_ok=True)
+    MANAGER_PID_FILE.write_text(str(os.getpid()), encoding="ascii")
     log("카에루몰 메인 컴퓨터 서버 관리자를 시작합니다.")
     log(f"창고 데이터 파일: {DB_PATH}")
     log(f"GitHub 업데이트 확인 간격: {POLL_SECONDS}초")
@@ -358,6 +362,13 @@ def main() -> int:
         next_poll = time.monotonic()
         next_url_check = time.monotonic()
         while True:
+            if STOP_REQUEST_FILE.exists():
+                STOP_REQUEST_FILE.unlink(missing_ok=True)
+                log("종료 요청을 받았습니다. 사이트 서버와 터널을 닫습니다.")
+                stop_children()
+                set_public_url(None)
+                return 0
+
             now = time.monotonic()
             if now >= next_url_check:
                 update_public_url()
@@ -408,6 +419,13 @@ def main() -> int:
         log(f"시작 실패: {exc}")
         stop_children()
         return 1
+    finally:
+        try:
+            if MANAGER_PID_FILE.read_text(encoding="ascii").strip() == str(os.getpid()):
+                MANAGER_PID_FILE.unlink(missing_ok=True)
+        except OSError:
+            pass
+        STOP_REQUEST_FILE.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
