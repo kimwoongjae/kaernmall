@@ -67,6 +67,9 @@
             <span class="small text-muted" id="selectedCountText">선택된 항목: 0개</span>
         </div>
         <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-success fw-bold" type="button" onclick="selectCheckoutExcel()">
+                <i class="bi bi-box-arrow-up-right me-1"></i>엑셀 출고하기
+            </button>
             <button class="btn btn-sm btn-success fw-bold" id="btnExportExcel" onclick="downloadSelectedExcel()" disabled>
                 <i class="bi bi-file-earmark-excel-fill me-1"></i>선택 엑셀 다운로드
             </button>
@@ -76,6 +79,7 @@
         </div>
     </div>
 </div>
+<input type="file" id="checkoutExcelInput" accept=".xlsx,.xls" hidden onchange="uploadCheckoutExcel(this)">
 
 <!-- 재고 목록 테이블 카드 -->
 <div class="card p-0 shadow-sm overflow-hidden mb-4">
@@ -267,6 +271,50 @@
         fetchInventoryData();
     }
 
+    function selectCheckoutExcel() {
+        document.getElementById('checkoutExcelInput').click();
+    }
+
+    async function uploadCheckoutExcel(input) {
+        const file = input.files && input.files[0];
+        if (!file) return;
+
+        try {
+            if (typeof XLSX === 'undefined') throw new Error('엑셀 읽기 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해주세요.');
+            const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            if (!firstSheet) throw new Error('엑셀 파일에 시트가 없습니다.');
+
+            const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, raw: false, defval: '' });
+            const itemNumbers = rows
+                .map(row => String(row[0] ?? '').trim())
+                .filter(value => value && !/^접수\s*번호$/i.test(value));
+            if (itemNumbers.length === 0) {
+                alert('첫 번째 시트 A열에서 접수번호를 찾지 못했습니다.');
+                return;
+            }
+            if (!confirm(`엑셀 A열에서 접수번호 ${itemNumbers.length}건을 읽었습니다. 보관중 상품을 출고완료로 변경할까요?`)) return;
+
+            const response = await fetch('/api/inventory/checkout_excel', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ item_numbers: itemNumbers })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || '출고 처리에 실패했습니다.');
+
+            let message = `출고완료: ${result.shipped_count}건\n이미 출고완료: ${result.already_shipped.length}건\n재고에서 찾지 못함: ${result.not_found.length}건`;
+            if (result.other_status.length) message += `\n다른 상태여서 변경하지 않음: ${result.other_status.length}건`;
+            if (result.not_found.length) message += `\n\n미등록 번호 예시: ${result.not_found.slice(0, 10).join(', ')}`;
+            alert(message);
+            loadInventory();
+        } catch (error) {
+            alert(`엑셀 출고 처리 중 오류가 발생했습니다.\n${error.message || error}`);
+        } finally {
+            input.value = '';
+        }
+    }
+
     function fetchInventoryData() {
         const q = document.getElementById('searchInput').value.trim();
         const loc = document.getElementById('locFilter').value;
@@ -345,7 +393,7 @@
                     </span>
                 </td>
                 <td>
-                    <span class="badge ${it.status === '보관중' ? 'bg-primary' : 'bg-secondary'}">${it.status}</span>
+                    <span class="badge ${it.status === '출고완료' ? 'bg-success' : 'bg-primary'}">${it.status}</span>
                 </td>
                 <td class="small text-muted">${escapeHtml(it.worker || '-')}</td>
                 <td class="small text-muted">${it.updated_at ? it.updated_at.substring(5, 16) : '-'}</td>
