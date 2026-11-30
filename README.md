@@ -33,7 +33,8 @@ python server_launcher.py
 ```
 
 - **관리자 PC 접속:** `http://localhost:5000`
-- **스마트폰 현장 접속:** 같은 Wi-Fi에 연결된 상태에서 `http://[PC_IP주소]:5000` 접속
+- **Android 스마트폰:** 같은 Wi-Fi에서 `http://[PC_IP주소]:5000` 접속 가능
+- **iPhone (Safari):** 카메라 보안 정책상 PC의 로컬 IP 주소로 접속하는 HTTP 페이지에서는 스캔할 수 없습니다. Render/Railway 등에 HTTPS로 배포한 사이트 주소로 접속해주세요.
 
 ---
 

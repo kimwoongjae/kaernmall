@@ -145,6 +145,10 @@
     <!-- 스캐너 뷰파인더 -->
     <div id="reader" style="display:none;" class="mb-2"></div>
 
+    <div id="cameraSecurityNotice" class="alert alert-warning py-2 px-3 small mb-2" style="display:none;">
+        <strong>iPhone 카메라 안내:</strong> 현재 주소는 보안 연결(HTTPS)이 아닙니다. iPhone Safari는 이 주소에서 카메라를 사용할 수 없으니 HTTPS로 배포된 사이트 주소로 접속해주세요. 같은 Wi-Fi의 PC IP 주소(http://...:5000)는 Android에서는 동작할 수 있지만 iPhone에서는 차단됩니다.
+    </div>
+
     <!-- 스캔 힌트 -->
     <div class="alert alert-light border py-2 px-3 small mb-0 d-flex align-items-center">
         <i class="bi bi-lightning-charge-fill text-warning fs-4 me-2"></i>
@@ -400,6 +404,11 @@
     }
 
     function startCamera() {
+        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            alert("이 주소에서는 브라우저가 카메라 접근을 허용하지 않습니다. iPhone에서는 HTTPS 사이트 주소로 접속해주세요. (PC IP 주소로 접속하는 http:// 주소는 지원되지 않습니다.)");
+            return;
+        }
+
         const readerEl = document.getElementById('reader');
         readerEl.style.display = 'block';
 
@@ -414,10 +423,16 @@
                 document.getElementById('btnToggleCamera').className = 'btn btn-danger fw-bold px-3 py-1';
             })
             .catch(err => {
-                alert("카메라 권한 오류: " + err + "\n(HTTPS 주소로 접속하시거나 브라우저 카메라 권한을 확인해주세요)");
+                alert("카메라를 시작할 수 없습니다: " + err + "\nHTTPS 주소로 접속했는지, 브라우저 설정에서 카메라 권한을 허용했는지 확인해주세요.");
                 readerEl.style.display = 'none';
             });
     }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            document.getElementById('cameraSecurityNotice').style.display = 'block';
+        }
+    });
 
     function stopCamera() {
         if (html5QrCode) {

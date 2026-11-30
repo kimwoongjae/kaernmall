@@ -1,45 +1,44 @@
 @echo off
-chcp 65001 > nul
-title 카에루몰 깃허브 자동 업로드 (Git Push)
+setlocal
 
-echo ============================================================
-echo      🚀 카에루몰 창고 시스템 - 깃허브 원클릭 자동 업로드
-echo ============================================================
-echo.
-
+rem Run from this batch file's folder, including when launched by double-click.
 cd /d "%~dp0"
+if errorlevel 1 goto folder_error
 
-echo [1/3] 변경된 파일 확인 중...
-git status --short
+where py >nul 2>&1
+if not errorlevel 1 goto use_py
 
-echo.
-set /p commit_msg="커밋 메시지를 입력하세요 (엔터 치면 자동 생성): "
+where python >nul 2>&1
+if errorlevel 1 goto python_error
 
-if "%commit_msg%"=="" (
-    set commit_msg=업데이트: %date% %time%
-)
+python upload.py
+goto finished
 
-echo.
-echo [2/3] 변경 파일 스테이징 및 커밋 생성 중... ("%commit_msg%")
-git add .
-git commit -m "%commit_msg%"
+:use_py
+py -3 upload.py
+goto finished
 
-echo.
-echo [3/3] 깃허브(GitHub) 서버로 업로드(Push) 중...
-git push origin main
+:folder_error
+echo [ERROR] Could not open the project folder: %~dp0
+set "UPLOAD_EXIT_CODE=1"
+goto pause_exit
 
-if %errorlevel% equ 0 (
+:python_error
+echo [ERROR] Python was not found. Install Python or add it to PATH.
+set "UPLOAD_EXIT_CODE=1"
+goto pause_exit
+
+:finished
+set "UPLOAD_EXIT_CODE=%ERRORLEVEL%"
+if "%UPLOAD_EXIT_CODE%"=="0" (
     echo.
-    echo ============================================================
-    echo  ✅ 깃허브 업로드가 성공적으로 완료되었습니다!
-    echo  🌐 저장소: https://github.com/kimwoongjae/kaernmall
-    echo ============================================================
+    echo Upload completed and verified.
 ) else (
     echo.
-    echo ============================================================
-    echo  ❌ 업로드 중 오류가 발생했습니다.
-    echo ============================================================
+    echo Upload failed. Read the error above; GitHub was not confirmed updated.
 )
 
+:pause_exit
 echo.
 pause
+exit /b %UPLOAD_EXIT_CODE%
