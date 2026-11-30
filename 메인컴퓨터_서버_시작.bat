@@ -1,35 +1,35 @@
 @echo off
-chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
+if errorlevel 1 goto failed
 
-where py >nul 2>&1
-if errorlevel 1 (
-    echo Python Launcher (py) 를 찾을 수 없습니다. Python 3를 설치해주세요.
-    pause
-    exit /b 1
-)
+where.exe py.exe >nul 2>&1
+if errorlevel 1 goto no_python
+where.exe git.exe >nul 2>&1
+if errorlevel 1 goto no_git
+where.exe cloudflared.exe >nul 2>&1
+if errorlevel 1 goto no_cloudflared
 
-where git >nul 2>&1
-if errorlevel 1 (
-    echo Git을 찾을 수 없습니다. Git for Windows를 설치해주세요.
-    pause
-    exit /b 1
-)
-
-where cloudflared >nul 2>&1
-if errorlevel 1 (
-    echo Cloudflare Tunnel cloudflared를 찾을 수 없습니다.
-    echo 설치 명령: winget install --id Cloudflare.cloudflared
-    pause
-    exit /b 1
-)
-
-echo 카에루몰 메인 컴퓨터 서버를 시작합니다.
-echo 이 창을 닫거나 Ctrl+C를 누르면 서버와 외부 주소가 종료됩니다.
-py -3 local_server_manager.py
+echo Starting KaeruMall local server. Keep this window open.
+py.exe -3 "%~dp0local_server_manager.py"
 set "SERVER_EXIT_CODE=%ERRORLEVEL%"
 echo.
-if not "%SERVER_EXIT_CODE%"=="0" echo 서버가 오류 코드 %SERVER_EXIT_CODE% 로 종료되었습니다.
+if not "%SERVER_EXIT_CODE%"=="0" echo Server stopped with error code %SERVER_EXIT_CODE%.
 pause
 exit /b %SERVER_EXIT_CODE%
+
+:no_python
+echo Python Launcher was not found. Install Python 3 with the py launcher.
+goto failed
+
+:no_git
+echo Git for Windows was not found.
+goto failed
+
+:no_cloudflared
+echo Cloudflare Tunnel was not found. Install it with winget install --id Cloudflare.cloudflared
+goto failed
+
+:failed
+pause
+exit /b 1
