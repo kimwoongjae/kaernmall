@@ -4,6 +4,7 @@ import io
 import uuid
 import socket
 import datetime
+from functools import lru_cache
 from flask import Flask, render_template, request, jsonify, send_file, redirect, url_for
 import qrcode
 from PIL import Image
@@ -100,8 +101,8 @@ def locations():
 # --------------------------------------------------------------------------
 # QR 코드 실시간 이미지 생성 라우트
 # --------------------------------------------------------------------------
-@app.route("/qr/<path:text>")
-def generate_qr(text):
+@lru_cache(maxsize=2048)
+def make_qr_png(text):
     qr = qrcode.QRCode(
         version=None,
         error_correction=qrcode.constants.ERROR_CORRECT_M,
@@ -111,11 +112,16 @@ def generate_qr(text):
     qr.add_data(text)
     qr.make(fit=True)
     img = qr.make_image(fill_color="black", back_color="white")
-
     buf = io.BytesIO()
     img.save(buf, format="PNG")
-    buf.seek(0)
-    return send_file(buf, mimetype="image/png")
+    return buf.getvalue()
+
+
+@app.route("/qr/<path:text>")
+def generate_qr(text):
+    response = send_file(io.BytesIO(make_qr_png(text)), mimetype="image/png")
+    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
 
 # --------------------------------------------------------------------------
 # REST API

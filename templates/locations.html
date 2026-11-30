@@ -187,7 +187,7 @@
                         <h3 class="fw-black text-primary mb-0" style="letter-spacing: -0.5px;">{{ loc.code }}</h3>
                         <small class="text-dark fw-bold d-block" style="font-size: 0.78rem;">{{ loc.name }}</small>
                     </div>
-                    <img src="/qr/LOC:{{ loc.code }}" alt="QR" style="width: 55px; height: 55px;" class="border p-1 rounded bg-white">
+                    <img src="/qr/LOC:{{ loc.code }}" alt="QR" loading="lazy" decoding="async" style="width: 55px; height: 55px;" class="border p-1 rounded bg-white">
                 </div>
             </div>
         </div>
@@ -196,29 +196,7 @@
 </div>
 
 <!-- 4. A4 용지 인쇄 전용 영역: 가로 6cm x 세로 2cm 라벨 바둑판 배치 -->
-<div class="print-container" style="display:none;" id="printArea">
-    {% for loc in locations %}
-    {% set loc_zone = loc.code.split('-')[0] if '-' in loc.code else loc.zone %}
-    {% set loc_num = loc.code.split('-')[1] if '-' in loc.code and loc.code.split('-')[1]|length > 0 else '' %}
-    {% set loc_row = loc_num[0] if loc_num|length == 4 else '' %}
-    {% set loc_rack = loc_num[1] if loc_num|length == 4 else (loc_num[0] if loc_num|length == 3 else '') %}
-    {% set loc_floor = loc_num[2] if loc_num|length == 4 else (loc_num[1] if loc_num|length == 3 else '') %}
-    {% set loc_box = loc_num[3] if loc_num|length == 4 else (loc_num[2] if loc_num|length == 3 else '') %}
-    <div class="location-label-card print-loc-card" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-row="{{ loc_row }}" data-rack="{{ loc_rack }}" data-floor="{{ loc_floor }}" data-box="{{ loc_box }}">
-        <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-right: 2mm; overflow: hidden;">
-            <div style="font-size: 13pt; font-weight: 900; line-height: 1; color: #000; letter-spacing: -0.5px; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
-                {{ loc.code }}
-            </div>
-            <div style="font-size: 7.5pt; font-weight: 700; color: #222; margin-top: 1mm; line-height: 1.1; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
-                {{ loc.name }}
-            </div>
-        </div>
-        <div style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-            <img src="/qr/LOC:{{ loc.code }}" alt="QR" style="width: 17mm; height: 17mm; object-fit: contain; display: block;">
-        </div>
-    </div>
-    {% endfor %}
-</div>
+<div class="print-container" style="display:none;" id="printArea"></div>
 
 <!-- 새 장소 등록 모달 -->
 <div class="modal fade" id="addLocModal" tabindex="-1">
