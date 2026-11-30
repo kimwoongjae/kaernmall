@@ -34,7 +34,14 @@ python server_launcher.py
 
 - **관리자 PC 접속:** `http://localhost:5000`
 - **Android 스마트폰:** 같은 Wi-Fi에서 `http://[PC_IP주소]:5000` 접속 가능
-- **iPhone (Safari):** 카메라 보안 정책상 PC의 로컬 IP 주소로 접속하는 HTTP 페이지에서는 스캔할 수 없습니다. Render/Railway 등에 HTTPS로 배포한 사이트 주소로 접속해주세요.
+- **iPhone (Safari):** 카메라 보안 정책상 PC의 로컬 IP 주소로 접속하는 HTTP 페이지에서는 스캔할 수 없습니다. 아래 메인 컴퓨터 서버 실행 방법의 HTTPS 주소를 사용하세요.
+
+### 메인 컴퓨터 서버 (무료, GitHub 자동 업데이트)
+- `메인컴퓨터_서버_시작.bat`을 실행하면 GitHub `main`의 사이트를 별도 폴더에 내려받아 실행하고, Cloudflare Quick Tunnel HTTPS 주소를 만듭니다.
+- 실행 창에 표시된 HTTPS 주소로 휴대폰에서 접속하세요. 주소는 서버를 다시 켤 때 바뀔 수 있습니다. 실행 창을 닫거나 `Ctrl+C`를 누르면 서버가 종료됩니다.
+- 사이트 코드를 GitHub `main`에 올리면 Render는 기존 Auto Deploy로 배포되고, 이 PC 서버는 약 1분 간격으로 새 커밋을 확인해 자동으로 업데이트합니다.
+- PC 서버의 SQLite 데이터는 `%LOCALAPPDATA%\KaeruMallWarehouse\data\warehouse.db`에 저장됩니다. 첫 실행 때 프로젝트 폴더의 기존 `warehouse.db`가 있으면 복사합니다. Render와 PC의 데이터베이스는 별개이며 서로 자동 동기화되지 않습니다.
+- 이 방식은 Render 무료 인스턴스 시간 대신 PC의 전원·인터넷을 사용합니다. Cloudflare Quick Tunnel은 테스트용 임시 주소라 상시 가동이 보장되지는 않습니다.
 
 ### Render 데이터 보존
 - Render Free 웹 서비스의 파일 시스템은 임시 저장소라 재시작, 스핀다운 후 재기동, 재배포 때 SQLite 데이터가 사라집니다. 장소와 재고를 계속 보존하려면 유료 웹 서비스에 영구 디스크를 연결하고 `WAREHOUSE_DB_PATH=/var/data/warehouse.db` 환경 변수를 설정하세요.

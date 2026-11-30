@@ -5,4 +5,5 @@ __pycache__/
 *.pyd
 .env
 *.log
+public_url.txt
 .DS_Store
