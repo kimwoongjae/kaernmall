@@ -41,6 +41,9 @@ tunnel_process: subprocess.Popen | None = None
 tunnel_log_handle = None
 active_release: Path | None = None
 active_sha = ""
+last_telegram_sent_url = ""
+last_telegram_missing_notice_url = ""
+next_telegram_retry_at = 0.0
 
 
 def log(message: str) -> None:
@@ -200,6 +203,76 @@ def set_public_url(value: str | None) -> None:
         log(f"URL 파일 저장 실패: {exc}")
 
 
+def read_telegram_config() -> tuple[str, str]:
+    config_path = SCRIPT_DIR / "telegram_api.txt"
+    if not config_path.exists():
+        return "", ""
+    values: dict[str, str] = {}
+    try:
+        for line in config_path.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            values[key.strip().upper()] = value.strip()
+    except OSError as exc:
+        log(f"Telegram 설정 파일을 읽지 못했습니다: {exc}")
+        return "", ""
+    token = values.get("BOT_TOKEN") or values.get("TELEGRAM_BOT_TOKEN", "")
+    chat_id = values.get("CHAT_ID") or values.get("TELEGRAM_CHAT_ID", "")
+    if token.lower().startswith("your_") or chat_id.lower().startswith("your_"):
+        return "", ""
+    return token, chat_id
+
+
+def notify_telegram(public_url: str) -> bool:
+    global last_telegram_sent_url, last_telegram_missing_notice_url, next_telegram_retry_at
+    if not public_url or last_telegram_sent_url == public_url:
+        return last_telegram_sent_url == public_url
+
+    token, chat_id = read_telegram_config()
+    if not token or not chat_id:
+        if last_telegram_missing_notice_url != public_url:
+            log("Telegram 알림 대기 중: telegram_api.txt에 BOT_TOKEN과 CHAT_ID를 입력하세요.")
+            last_telegram_missing_notice_url = public_url
+        return False
+
+    now = time.monotonic()
+    if now < next_telegram_retry_at:
+        return False
+    next_telegram_retry_at = now + 30
+
+    endpoint = f"https://api.telegram.org/bot{token}/sendMessage"
+    body = json.dumps({
+        "chat_id": chat_id,
+        "text": f"카에루몰 메인 컴퓨터 서버 주소가 준비됐습니다.\n{public_url}",
+        "disable_web_page_preview": True,
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        endpoint,
+        data=body,
+        headers={"Content-Type": "application/json", "User-Agent": "KaeruMall-local-server"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            result = json.load(response)
+        if not result.get("ok"):
+            log("Telegram 전송 실패: Bot Token 또는 Chat ID를 확인하세요.")
+            return False
+    except urllib.error.HTTPError as exc:
+        log(f"Telegram 전송 실패 (HTTP {exc.code}). Bot Token과 Chat ID를 확인하세요.")
+        return False
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        log(f"Telegram 연결 실패: {exc}")
+        return False
+
+    last_telegram_sent_url = public_url
+    last_telegram_missing_notice_url = ""
+    log("새 서버 주소를 Telegram으로 전송했습니다.")
+    return True
+
+
 def start_tunnel() -> None:
     global tunnel_process, tunnel_log_handle
     cloudflared = shutil.which("cloudflared")
@@ -240,6 +313,7 @@ def update_public_url() -> None:
             set_public_url(url)
             log(f"외부 접속 주소: {url}")
             log(f"주소 파일: {URL_FILE}")
+        notify_telegram(url)
 
 
 def prune_releases(keep_sha: str) -> None:

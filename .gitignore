@@ -7,4 +7,5 @@ __pycache__/
 .env
 *.log
 public_url.txt
+telegram_api.txt
 .DS_Store
