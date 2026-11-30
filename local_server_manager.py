@@ -208,14 +208,23 @@ def start_tunnel() -> None:
     if tunnel_log_handle:
         tunnel_log_handle.close()
     tunnel_log_handle = TUNNEL_LOG.open("w", encoding="utf-8", errors="replace")
+    protocol = os.environ.get("CLOUDFLARED_PROTOCOL", "http2").strip().lower()
+    if protocol not in {"http2", "quic", "auto"}:
+        protocol = "http2"
+    edge_ip_version = os.environ.get("CLOUDFLARED_EDGE_IP_VERSION", "4").strip().lower()
+    if edge_ip_version not in {"4", "6", "auto"}:
+        edge_ip_version = "4"
     tunnel_process = subprocess.Popen(
-        [cloudflared, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORT}"],
+        [
+            cloudflared, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORT}",
+            "--protocol", protocol, "--edge-ip-version", edge_ip_version,
+        ],
         cwd=RUNTIME_DIR,
         stdout=tunnel_log_handle,
         stderr=subprocess.STDOUT,
     )
     set_public_url(None)
-    log("Cloudflare 임시 HTTPS 주소를 여는 중입니다.")
+    log(f"Cloudflare 임시 HTTPS 주소를 여는 중입니다 (protocol={protocol}, IPv{edge_ip_version}).")
 
 
 def update_public_url() -> None:
@@ -286,8 +295,16 @@ def main() -> int:
                 start_server(active_release)
 
             if tunnel_process and tunnel_process.poll() is not None:
-                log("Cloudflare Tunnel이 종료되어 다시 연결합니다.")
-                time.sleep(3)
+                exit_code = tunnel_process.returncode
+                try:
+                    tunnel_lines = TUNNEL_LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-12:]
+                    for line in tunnel_lines:
+                        log(f"cloudflared: {line}")
+                except OSError:
+                    pass
+                log(f"Cloudflare Tunnel이 종료됐습니다 (exit={exit_code}). 15초 후 다시 연결합니다.")
+                set_public_url(None)
+                time.sleep(15)
                 start_tunnel()
                 next_url_check = time.monotonic()
 
