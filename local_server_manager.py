@@ -1,7 +1,8 @@
-"""Run and keep the KaeruMall warehouse app updated on this Windows PC."""
+"""Run the KaeruMall warehouse app on Windows and update it from GitHub."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -9,19 +10,23 @@ import sqlite3
 import subprocess
 import sys
 import time
-from pathlib import Path
+import urllib.error
+import urllib.request
+import zipfile
+from io import BytesIO
+from pathlib import Path, PurePosixPath
 
 
-REPO_URL = "https://github.com/kimwoongjae/kaernmall.git"
+OWNER = "kimwoongjae"
+REPOSITORY = "kaernmall"
 BRANCH = "main"
-POLL_SECONDS = 60
+POLL_SECONDS = 300
 TUNNEL_URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.IGNORECASE)
 SCRIPT_DIR = Path(__file__).resolve().parent
 PORT = int(os.environ.get("KAERU_LOCAL_PORT", "5055"))
 
 LOCAL_APP_DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
 RUNTIME_DIR = LOCAL_APP_DATA / "KaeruMallWarehouse"
-SOURCE_DIR = RUNTIME_DIR / "source"
 RELEASES_DIR = RUNTIME_DIR / "releases"
 DATA_DIR = RUNTIME_DIR / "data"
 LOG_DIR = RUNTIME_DIR / "logs"
@@ -68,27 +73,75 @@ def ensure_runtime() -> None:
             log("기존 PC 데이터베이스가 없어 새 데이터베이스로 시작합니다.")
 
 
-def ensure_source() -> None:
-    if not (SOURCE_DIR / ".git").exists():
-        if SOURCE_DIR.exists():
-            shutil.rmtree(SOURCE_DIR)
-        log("GitHub 저장소를 메인 컴퓨터용 폴더에 처음 내려받습니다.")
-        run(["git", "clone", "--branch", BRANCH, "--single-branch", REPO_URL, str(SOURCE_DIR)])
-    else:
-        origin = run(["git", "remote", "get-url", "origin"], cwd=SOURCE_DIR).stdout.strip()
-        if origin.rstrip("/") != REPO_URL.rstrip("/"):
-            raise RuntimeError(f"저장소 주소가 예상과 다릅니다: {origin}")
+def latest_github_sha() -> str:
+    url = f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/commits/{BRANCH}"
+    request = urllib.request.Request(
+        url,
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "KaeruMall-local-server"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.load(response)
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"GitHub에서 최신 버전을 확인하지 못했습니다 (HTTP {exc.code}).") from exc
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"GitHub 연결 실패: {exc}") from exc
+    sha = str(payload.get("sha", ""))
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise RuntimeError("GitHub에서 올바른 커밋 번호를 받지 못했습니다.")
+    return sha
 
 
-def fetch_latest() -> str:
-    run(["git", "fetch", "--quiet", "origin", BRANCH], cwd=SOURCE_DIR)
-    return run(["git", "rev-parse", f"origin/{BRANCH}"], cwd=SOURCE_DIR).stdout.strip()
+def safe_extract_release(archive_data: bytes, destination: Path) -> None:
+    staging = destination.with_name(destination.name + ".tmp")
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    root_prefix: str | None = None
+    try:
+        with zipfile.ZipFile(BytesIO(archive_data)) as archive:
+            for entry in archive.infolist():
+                parts = PurePosixPath(entry.filename).parts
+                if len(parts) < 2:
+                    continue
+                if root_prefix is None:
+                    root_prefix = parts[0]
+                if parts[0] != root_prefix:
+                    continue
+                relative = Path(*parts[1:])
+                target = (staging / relative).resolve()
+                if not target.is_relative_to(staging.resolve()):
+                    raise RuntimeError("GitHub 압축 파일에 안전하지 않은 경로가 있습니다.")
+                if entry.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(entry) as source, target.open("wb") as output:
+                        shutil.copyfileobj(source, output)
+        if not (staging / "app.py").exists() or not (staging / "requirements.txt").exists():
+            raise RuntimeError("내려받은 GitHub 버전에 사이트 실행 파일이 없습니다.")
+        if destination.exists():
+            shutil.rmtree(destination)
+        staging.replace(destination)
+    except Exception:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+        raise
 
 
 def prepare_release(sha: str) -> Path:
     release = RELEASES_DIR / sha
-    if not release.exists():
-        run(["git", "worktree", "add", "--detach", str(release), sha], cwd=SOURCE_DIR)
+    if release.exists():
+        return release
+    log(f"GitHub에서 사이트 파일을 내려받습니다: {sha[:12]}")
+    url = f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/zipball/{sha}"
+    request = urllib.request.Request(url, headers={"User-Agent": "KaeruMall-local-server"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            archive_data = response.read()
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
+        raise RuntimeError(f"사이트 파일을 내려받지 못했습니다: {exc}") from exc
+    safe_extract_release(archive_data, release)
     return release
 
 
@@ -110,6 +163,7 @@ def app_environment(release: Path) -> dict[str, str]:
     env["PYTHONPATH"] = str(release)
     env["PYTHONIOENCODING"] = "utf-8"
     env["FLASK_DEBUG"] = "0"
+    env["KAERU_LOCAL_PORT"] = str(PORT)
     return env
 
 
@@ -119,9 +173,7 @@ def start_server(release: Path) -> None:
         str(VENV_PYTHON), "-c",
         "from waitress import serve; from app import app; serve(app, host='127.0.0.1', port=int(__import__('os').environ.get('KAERU_LOCAL_PORT', '5055')), threads=8)",
     ]
-    env = app_environment(release)
-    env["KAERU_LOCAL_PORT"] = str(PORT)
-    server_process = subprocess.Popen(command, cwd=release, env=env)
+    server_process = subprocess.Popen(command, cwd=release, env=app_environment(release))
     active_release = release
     log(f"사이트 서버 실행 중: http://127.0.0.1:{PORT} (GitHub {release.name[:12]})")
 
@@ -152,7 +204,7 @@ def start_tunnel() -> None:
     global tunnel_process, tunnel_log_handle
     cloudflared = shutil.which("cloudflared")
     if not cloudflared:
-        raise RuntimeError("cloudflared를 찾을 수 없습니다. Cloudflare Tunnel을 설치해주세요.")
+        raise RuntimeError("cloudflared를 찾을 수 없습니다. 네이버연동 컴퓨터에 Cloudflare Tunnel을 설치해주세요.")
     if tunnel_log_handle:
         tunnel_log_handle.close()
     tunnel_log_handle = TUNNEL_LOG.open("w", encoding="utf-8", errors="replace")
@@ -181,14 +233,10 @@ def update_public_url() -> None:
             log(f"주소 파일: {URL_FILE}")
 
 
-def prune_releases(keep: set[str]) -> None:
-    releases = sorted((p for p in RELEASES_DIR.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)
-    for release in releases[3:]:
-        if release.name in keep:
-            continue
-        result = run(["git", "worktree", "remove", "--force", str(release)], cwd=SOURCE_DIR, check=False)
-        if result.returncode == 0:
-            log(f"오래된 사이트 버전을 정리했습니다: {release.name[:12]}")
+def prune_releases(keep_sha: str) -> None:
+    releases = sorted((p for p in RELEASES_DIR.iterdir() if p.is_dir() and p.name != keep_sha), key=lambda p: p.stat().st_mtime, reverse=True)
+    for release in releases[2:]:
+        shutil.rmtree(release, ignore_errors=True)
 
 
 def stop_children() -> None:
@@ -217,9 +265,8 @@ def main() -> int:
     log(f"GitHub 업데이트 확인 간격: {POLL_SECONDS}초")
 
     try:
-        ensure_source()
         ensure_venv()
-        active_sha = fetch_latest()
+        active_sha = latest_github_sha()
         release = prepare_release(active_sha)
         install_dependencies(release)
         start_server(release)
@@ -246,7 +293,7 @@ def main() -> int:
 
             if now >= next_poll:
                 try:
-                    latest_sha = fetch_latest()
+                    latest_sha = latest_github_sha()
                     if latest_sha != active_sha:
                         log(f"GitHub 새 버전을 발견했습니다: {latest_sha[:12]}")
                         new_release = prepare_release(latest_sha)
@@ -254,7 +301,7 @@ def main() -> int:
                         stop_server()
                         active_sha = latest_sha
                         start_server(new_release)
-                        prune_releases({active_sha, new_release.name})
+                        prune_releases(active_sha)
                         log("사이트 업데이트 적용 완료. Render는 GitHub 자동 배포를 계속 사용합니다.")
                 except Exception as exc:
                     log(f"업데이트 확인/적용 실패. 현재 실행 중인 버전을 유지합니다: {exc}")

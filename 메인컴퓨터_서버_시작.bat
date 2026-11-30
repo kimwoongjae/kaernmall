@@ -6,8 +6,6 @@ if errorlevel 1 goto failed
 
 where.exe py.exe >nul 2>&1
 if errorlevel 1 goto use_python
-where.exe git.exe >nul 2>&1
-if errorlevel 1 goto no_git
 where.exe cloudflared.exe >nul 2>&1
 if errorlevel 1 goto no_cloudflared
 
@@ -18,8 +16,6 @@ goto server_finished
 :use_python
 where.exe python.exe >nul 2>&1
 if errorlevel 1 goto no_python
-where.exe git.exe >nul 2>&1
-if errorlevel 1 goto no_git
 where.exe cloudflared.exe >nul 2>&1
 if errorlevel 1 goto no_cloudflared
 echo Starting KaeruMall local server. Keep this window open.
@@ -34,10 +30,6 @@ exit /b %SERVER_EXIT_CODE%
 
 :no_python
 echo Python Launcher was not found. Install Python 3 with the py launcher.
-goto failed
-
-:no_git
-echo Git for Windows was not found.
 goto failed
 
 :no_cloudflared
