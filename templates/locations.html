@@ -76,6 +76,11 @@
 {% endblock %}
 
 {% block content %}
+{% if storage_warning %}
+<div class="alert alert-warning shadow-sm" role="alert">
+    <strong>장소 저장 안내:</strong> 이 사이트는 현재 Render의 임시 파일 저장소에서 SQLite를 사용 중입니다. Render 재시작·대기 후 재기동·재배포 때 새 장소와 재고 데이터가 사라질 수 있습니다. 계속 보존하려면 유료 Render 웹 서비스에 영구 디스크를 연결하고 <code>WAREHOUSE_DB_PATH=/var/data/warehouse.db</code>로 설정해야 합니다.
+</div>
+{% endif %}
 <div class="no-print">
     <!-- 1. 보관장소 명명 규칙 안내 카드 -->
     <div class="card p-3 mb-3 shadow-sm bg-white border-start border-primary border-4">
@@ -104,24 +109,35 @@
 
     <!-- 2. 빠른 필터 및 액션 바 -->
     <div class="card p-3 mb-3 shadow-sm">
+        <div class="small text-muted mb-2">각 구분에서 버튼을 여러 개 눌러 함께 선택할 수 있습니다. 선택한 구분끼리는 모두 적용되며, 같은 구분 안에서는 하나라도 맞으면 표시됩니다. ‘전체’ 버튼은 해당 구분 선택을 해제합니다.</div>
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
             <div class="d-flex flex-wrap align-items-center gap-1" id="dynamicFilterRow">
                 <span class="small fw-bold text-secondary me-1">구역:</span>
-                <button class="btn btn-sm btn-outline-primary btn-filter active" onclick="setZoneFilter('', this)">전체</button>
+                <button class="btn btn-sm btn-outline-primary btn-filter active" data-filter-value="" onclick="toggleLocationFilter('zone', '', this)">전체</button>
                 {% for z in zones %}
-                <button class="btn btn-sm btn-outline-primary btn-filter" onclick="setZoneFilter('{{ z }}', this)">{{ z }}구역</button>
+                <button class="btn btn-sm btn-outline-primary btn-filter" data-filter-value="{{ z }}" onclick="toggleLocationFilter('zone', '{{ z }}', this)">{{ z }}구역</button>
                 {% endfor %}
 
                 <span class="small fw-bold text-secondary ms-2 me-1">열(1000):</span>
-                <button class="btn btn-sm btn-outline-info btn-row-filter active" onclick="setRowFilter('', this)">전체열</button>
+                <button class="btn btn-sm btn-outline-info btn-row-filter active" data-filter-value="" onclick="toggleLocationFilter('row', '', this)">전체열</button>
                 {% for rw in rows %}
-                <button class="btn btn-sm btn-outline-info btn-row-filter" onclick="setRowFilter('{{ rw }}', this)">{{ rw }}열 ({{ rw }}000)</button>
+                <button class="btn btn-sm btn-outline-info btn-row-filter" data-filter-value="{{ rw }}" onclick="toggleLocationFilter('row', '{{ rw }}', this)">{{ rw }}열 ({{ rw }}000)</button>
                 {% endfor %}
 
                 <span class="small fw-bold text-secondary ms-2 me-1">렉(100):</span>
-                <button class="btn btn-sm btn-outline-secondary btn-rack-filter active" onclick="setRackFilter('', this)">전체렉</button>
+                <button class="btn btn-sm btn-outline-secondary btn-rack-filter active" data-filter-value="" onclick="toggleLocationFilter('rack', '', this)">전체렉</button>
                 {% for r in racks %}
-                <button class="btn btn-sm btn-outline-secondary btn-rack-filter" onclick="setRackFilter('{{ r }}', this)">{{ r }}번렉 ({{ r }}00)</button>
+                <button class="btn btn-sm btn-outline-secondary btn-rack-filter" data-filter-value="{{ r }}" onclick="toggleLocationFilter('rack', '{{ r }}', this)">{{ r }}번렉 ({{ r }}00)</button>
+                {% endfor %}
+                <span class="small fw-bold text-secondary ms-2 me-1">층(10):</span>
+                <button class="btn btn-sm btn-outline-success btn-floor-filter active" data-filter-value="" onclick="toggleLocationFilter('floor', '', this)">전체층</button>
+                {% for fl in floors %}
+                <button class="btn btn-sm btn-outline-success btn-floor-filter" data-filter-value="{{ fl }}" onclick="toggleLocationFilter('floor', '{{ fl }}', this)">{{ fl }}층</button>
+                {% endfor %}
+                <span class="small fw-bold text-secondary ms-2 me-1">박스(1):</span>
+                <button class="btn btn-sm btn-outline-dark btn-box-filter active" data-filter-value="" onclick="toggleLocationFilter('box', '', this)">전체박스</button>
+                {% for bx in boxes %}
+                <button class="btn btn-sm btn-outline-dark btn-box-filter" data-filter-value="{{ bx }}" onclick="toggleLocationFilter('box', '{{ bx }}', this)">{{ bx }}번</button>
                 {% endfor %}
             </div>
             <div>
@@ -151,7 +167,9 @@
         {% set loc_num = loc.code.split('-')[1] if '-' in loc.code and loc.code.split('-')[1]|length > 0 else '' %}
         {% set loc_row = loc_num[0] if loc_num|length == 4 else '' %}
         {% set loc_rack = loc_num[1] if loc_num|length == 4 else (loc_num[0] if loc_num|length == 3 else '') %}
-        <div class="col-6 col-md-4 col-lg-3 loc-card-item" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-row="{{ loc_row }}" data-rack="{{ loc_rack }}">
+        {% set loc_floor = loc_num[2] if loc_num|length == 4 else (loc_num[1] if loc_num|length == 3 else '') %}
+        {% set loc_box = loc_num[3] if loc_num|length == 4 else (loc_num[2] if loc_num|length == 3 else '') %}
+        <div class="col-6 col-md-4 col-lg-3 loc-card-item" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-row="{{ loc_row }}" data-rack="{{ loc_rack }}" data-floor="{{ loc_floor }}" data-box="{{ loc_box }}">
             <div class="card p-2 shadow-sm h-100 position-relative border">
                 <div class="d-flex justify-content-between align-items-center mb-1">
                     <span class="badge bg-secondary" style="font-size: 0.7rem;">{{ loc.zone }}</span>
@@ -184,7 +202,9 @@
     {% set loc_num = loc.code.split('-')[1] if '-' in loc.code and loc.code.split('-')[1]|length > 0 else '' %}
     {% set loc_row = loc_num[0] if loc_num|length == 4 else '' %}
     {% set loc_rack = loc_num[1] if loc_num|length == 4 else (loc_num[0] if loc_num|length == 3 else '') %}
-    <div class="location-label-card print-loc-card" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-row="{{ loc_row }}" data-rack="{{ loc_rack }}">
+    {% set loc_floor = loc_num[2] if loc_num|length == 4 else (loc_num[1] if loc_num|length == 3 else '') %}
+    {% set loc_box = loc_num[3] if loc_num|length == 4 else (loc_num[2] if loc_num|length == 3 else '') %}
+    <div class="location-label-card print-loc-card" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-row="{{ loc_row }}" data-rack="{{ loc_rack }}" data-floor="{{ loc_floor }}" data-box="{{ loc_box }}">
         <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-right: 2mm; overflow: hidden;">
             <div style="font-size: 13pt; font-weight: 900; line-height: 1; color: #000; letter-spacing: -0.5px; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
                 {{ loc.code }}
@@ -556,9 +576,11 @@
 
 {% block scripts %}
 <script>
-    let filterZone = '';
-    let filterRow = '';
-    let filterRack = '';
+    const locationFilters = { zone: new Set(), row: new Set(), rack: new Set(), floor: new Set(), box: new Set() };
+    const filterButtonClasses = {
+        zone: '.btn-filter', row: '.btn-row-filter', rack: '.btn-rack-filter',
+        floor: '.btn-floor-filter', box: '.btn-box-filter'
+    };
     let activeTab = 'combo';
 
     document.getElementById('tab-combo-btn')?.addEventListener('click', () => { activeTab = 'combo'; updatePreviewCode(); });
@@ -646,25 +668,41 @@
         updatePreviewCode();
     }
 
-    function setZoneFilter(zone, btn) {
-        filterZone = zone;
-        document.querySelectorAll('.btn-filter').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+    function toggleLocationFilter(dimension, value, btn) {
+        const selected = locationFilters[dimension];
+        const buttons = document.querySelectorAll(filterButtonClasses[dimension]);
+        if (!value) {
+            selected.clear();
+        } else if (selected.has(value)) {
+            selected.delete(value);
+        } else {
+            selected.add(value);
+        }
+
+        buttons.forEach(button => {
+            const buttonValue = button.dataset.filterValue || '';
+            if (!buttonValue) {
+                button.classList.toggle('active', selected.size === 0);
+            } else {
+                button.classList.toggle('active', selected.has(buttonValue));
+            }
+        });
         applyFilters();
     }
 
-    function setRowFilter(row, btn) {
-        filterRow = row;
-        document.querySelectorAll('.btn-row-filter').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        applyFilters();
-    }
-
-    function setRackFilter(rack, btn) {
-        filterRack = rack;
-        document.querySelectorAll('.btn-rack-filter').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        applyFilters();
+    function matchesLocationFilters(card, query) {
+        const code = (card.dataset.code || '').toUpperCase();
+        const values = {
+            zone: (card.dataset.zone || '').replace(/구역$/, ''),
+            row: card.dataset.row || '',
+            rack: card.dataset.rack || '',
+            floor: card.dataset.floor || '',
+            box: card.dataset.box || ''
+        };
+        const dimensionsMatch = Object.entries(locationFilters).every(([dimension, selected]) =>
+            selected.size === 0 || selected.has(values[dimension])
+        );
+        return dimensionsMatch && (!query || code.includes(query));
     }
 
     function applyFilters() {
@@ -673,17 +711,7 @@
         let visibleCount = 0;
 
         cards.forEach(card => {
-            const code = card.dataset.code.toUpperCase();
-            const zone = card.dataset.zone;
-            const row = card.dataset.row;
-            const rack = card.dataset.rack;
-
-            let matchZone = !filterZone || code.startsWith(filterZone + '-') || zone === (filterZone + '구역');
-            let matchRow = !filterRow || row === filterRow;
-            let matchRack = !filterRack || rack === filterRack;
-            let matchQuery = !query || code.includes(query);
-
-            if (matchZone && matchRow && matchRack && matchQuery) {
+            if (matchesLocationFilters(card, query)) {
                 card.style.display = 'block';
                 visibleCount++;
             } else {
@@ -694,7 +722,7 @@
         document.getElementById('displayCountBadge').innerText = `표시: ${visibleCount}곳`;
     }
 
-    function printFilteredLabels() {
+    async function printFilteredLabels() {
         const query = document.getElementById('locSearchInput').value.trim().toUpperCase();
         const printArea = document.getElementById('printArea');
         if (!printArea) return;
@@ -706,16 +734,7 @@
 
         visibleCards.forEach(card => {
             const code = card.dataset.code ? card.dataset.code.toUpperCase() : '';
-            const zone = card.dataset.zone || '';
-            const row = card.dataset.row || '';
-            const rack = card.dataset.rack || '';
-
-            let matchZone = !filterZone || code.startsWith(filterZone + '-') || zone === (filterZone + '구역');
-            let matchRow = !filterRow || row === filterRow;
-            let matchRack = !filterRack || rack === filterRack;
-            let matchQuery = !query || code.includes(query);
-
-            if (matchZone && matchRow && matchRack && matchQuery) {
+            if (matchesLocationFilters(card, query)) {
                 const nameElem = card.querySelector('small');
                 const name = nameElem ? nameElem.innerText.trim() : '';
                 htmlContent += `
@@ -743,8 +762,15 @@
         }
 
         printArea.innerHTML = htmlContent;
+        const qrImages = Array.from(printArea.querySelectorAll('img'));
+        await Promise.all(qrImages.map(img => {
+            if (img.complete) return Promise.resolve();
+            return new Promise(resolve => {
+                img.addEventListener('load', resolve, { once: true });
+                img.addEventListener('error', resolve, { once: true });
+            });
+        }));
         window.print();
-        location.reload();
     }
 
     function updatePreviewCode() {
@@ -1140,7 +1166,8 @@
             } else {
                 alert("등록 실패: " + data.message);
             }
-        });
+        })
+        .catch(err => alert("장소 등록 요청에 실패했습니다. 인터넷 연결과 서버 상태를 확인해주세요.\n" + err));
     }
 
     // 장소 삭제

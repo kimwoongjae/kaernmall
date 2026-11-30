@@ -36,6 +36,10 @@ python server_launcher.py
 - **Android 스마트폰:** 같은 Wi-Fi에서 `http://[PC_IP주소]:5000` 접속 가능
 - **iPhone (Safari):** 카메라 보안 정책상 PC의 로컬 IP 주소로 접속하는 HTTP 페이지에서는 스캔할 수 없습니다. Render/Railway 등에 HTTPS로 배포한 사이트 주소로 접속해주세요.
 
+### Render 데이터 보존
+- Render Free 웹 서비스의 파일 시스템은 임시 저장소라 재시작, 스핀다운 후 재기동, 재배포 때 SQLite 데이터가 사라집니다. 장소와 재고를 계속 보존하려면 유료 웹 서비스에 영구 디스크를 연결하고 `WAREHOUSE_DB_PATH=/var/data/warehouse.db` 환경 변수를 설정하세요.
+- 로컬 실행에서는 `WAREHOUSE_DB_PATH`를 지정하지 않으면 프로젝트 폴더의 `warehouse.db`를 사용합니다.
+
 ---
 
 ## 🌐 클라우드 배포 (Render, Railway 등)
