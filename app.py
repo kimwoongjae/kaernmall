@@ -91,12 +91,10 @@ def locations():
     loc_list = conn.execute("SELECT code, name, zone FROM locations ORDER BY code ASC").fetchall()
     conn.close()
 
-    # 1000번대가 없는 3자리 레거시 코드와 끝자리가 0인 4자리 코드는
-    # 재고 참조를 보존하되 QR 인쇄/관리 목록에서는 제외합니다.
+    # 1000번대가 없는 3자리 레거시 코드만 QR 인쇄/관리 목록에서 제외합니다.
     loc_list = [
         loc for loc in loc_list
         if not re.fullmatch(r"[A-Z0-9]+-\d{3}", loc["code"], re.IGNORECASE)
-        and not re.fullmatch(r"[A-Z0-9]+-\d{3}0", loc["code"], re.IGNORECASE)
     ]
 
     zones_set = set()
@@ -116,14 +114,12 @@ def locations():
                 rows_set.add(num_part[0])
                 racks_set.add(num_part[1])
                 floors_set.add(num_part[2])
-                if num_part[3] != "0":
-                    boxes_set.add(num_part[3])
+                boxes_set.add(num_part[3])
             elif len(num_part) == 3 and num_part.isdigit():
                 # 3자리 기존 호환: 렉(100) 층(10) 박스(1)
                 racks_set.add(num_part[0])
                 floors_set.add(num_part[1])
-                if num_part[2] != "0":
-                    boxes_set.add(num_part[2])
+                boxes_set.add(num_part[2])
 
     zones = sorted(list(zones_set)) if zones_set else ["A", "B"]
     rows = sorted(list(rows_set), key=lambda x: int(x)) if rows_set else ["1"]
@@ -434,9 +430,10 @@ def api_checkout():
     return jsonify({"success": True, "message": f"{item_num} 출고 처리 완료"})
 
 
+@app.route("/api/inventory/checkout", methods=["POST"])
 @app.route("/api/inventory/checkout_excel", methods=["POST"])
-def api_inventory_checkout_excel():
-    """엑셀 A열 접수번호를 기준으로 보관중 상품을 일괄 출고 처리합니다."""
+def api_inventory_checkout_list():
+    """접수번호 목록을 기준으로 보관중 상품을 일괄 출고 처리합니다."""
     data = request.get_json(silent=True) or {}
     raw_numbers = data.get("item_numbers", [])
     if not isinstance(raw_numbers, list):
@@ -444,7 +441,7 @@ def api_inventory_checkout_excel():
 
     item_numbers = list(dict.fromkeys(str(value).strip() for value in raw_numbers if str(value).strip()))
     if not item_numbers:
-        return jsonify({"success": False, "message": "엑셀 A열에서 접수번호를 찾지 못했습니다."}), 400
+        return jsonify({"success": False, "message": "접수번호 목록이 비어 있습니다."}), 400
     if len(item_numbers) > 5000:
         return jsonify({"success": False, "message": "한 번에 최대 5,000건까지 출고할 수 있습니다."}), 400
 
@@ -468,13 +465,13 @@ def api_inventory_checkout_excel():
         with conn:
             conn.executemany(
                 """UPDATE items
-                   SET status = '출고완료', worker = '엑셀 일괄 출고', updated_at = CURRENT_TIMESTAMP
+                   SET status = '출고완료', worker = '일괄 출고', updated_at = CURRENT_TIMESTAMP
                    WHERE item_number = ? AND status = '보관중'""",
                 [(number,) for number in to_ship],
             )
             conn.executemany(
                 """INSERT INTO scan_logs (item_number, action, worker)
-                   VALUES (?, '엑셀 일괄 출고', '엑셀 일괄 출고')""",
+                   VALUES (?, '일괄 출고', '일괄 출고')""",
                 [(number,) for number in to_ship],
             )
     finally:
@@ -702,8 +699,6 @@ def api_locations_add():
 
     if custom_code:
         code = custom_code
-        if re.fullmatch(r"[A-Z0-9]+-\d{3,4}0", code, re.IGNORECASE):
-            return jsonify({"success": False, "message": "박스 번호는 1부터 시작합니다. 0번 박스 자리는 등록할 수 없습니다."}), 400
         if custom_name:
             name = custom_name
             zone = custom_code.split("-")[0] + "구역" if "-" in custom_code else "기타"
@@ -715,8 +710,8 @@ def api_locations_add():
         rack_val = str(data.get("rack", "1")).strip()
         floor_val = str(data.get("floor", "1")).strip()
         box_val = str(data.get("box", "1")).strip()
-        if not box_val.isdigit() or not 1 <= int(box_val) <= 9:
-            return jsonify({"success": False, "message": "박스 번호는 1~9 사이에서 선택해주세요."}), 400
+        if not box_val.isdigit() or not 0 <= int(box_val) <= 9:
+            return jsonify({"success": False, "message": "박스 번호는 0~9 사이에서 선택해주세요."}), 400
         box_val = str(int(box_val))
 
         # 4자리 코드 체계 (열 + 렉 + 층 + 박스)
@@ -767,7 +762,7 @@ def api_locations_delete():
 
 @app.route("/api/locations/generate_row", methods=["POST"])
 def api_locations_generate_row():
-    """특정 열 번호를 선택된 구역에 1~5번 렉, 1~5층, 1~3번 박스로 자동 생성"""
+    """특정 열 번호를 선택된 구역에 1~5번 렉, 1~5층, 0~3번 박스로 자동 생성"""
     data = request.json or {}
     row_val = str(data.get("row", "")).strip()
     m = re.search(r'\d+', row_val)
@@ -793,7 +788,7 @@ def api_locations_generate_row():
                 continue
             for r in range(1, max_rack + 1):
                 for f in range(1, max_floor + 1):
-                    for b in range(1, max_box + 1):
+                    for b in range(0, max_box + 1):
                         code = f"{z_clean}-{row_num}{r}{f}{b}"
                         name, zone_name = database.parse_location_name(code)
                         cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
@@ -804,12 +799,12 @@ def api_locations_generate_row():
         "success": True,
         "count": count,
         "row": row_num,
-        "message": f"{', '.join(target_zones)}구역에 {row_num}000번대 ({row_num}열, 렉 1~{max_rack}번, 층 1~{max_floor}층, 박스 1~{max_box}번) 총 {count}개 자리가 일괄 생성되었습니다!"
+        "message": f"{', '.join(target_zones)}구역에 {row_num}000번대 ({row_num}열, 렉 1~{max_rack}번, 층 1~{max_floor}층, 박스 0~{max_box}번) 총 {count}개 자리가 일괄 생성되었습니다!"
     })
 
 @app.route("/api/locations/generate_rack", methods=["POST"])
 def api_locations_generate_rack():
-    """특정 렉 번호를 구역 및 열별 1~5층, 1~3번 박스로 자동 생성"""
+    """특정 렉 번호를 구역 및 열별 1~5층, 0~3번 박스로 자동 생성"""
     data = request.json or {}
     rack_val = str(data.get("rack", "")).strip()
     m = re.search(r'\d+', rack_val)
@@ -839,7 +834,7 @@ def api_locations_generate_rack():
             if not z_clean:
                 continue
             for floor_num in range(1, max_floor + 1):
-                for box_num in range(1, max_box + 1):
+                for box_num in range(0, max_box + 1):
                     code = f"{z_clean}-{row_num}{rack_num}{floor_num}{box_num}"
                     name, zone_name = database.parse_location_name(code)
                     cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
@@ -850,7 +845,7 @@ def api_locations_generate_rack():
         "success": True,
         "count": count,
         "rack": rack_num,
-        "message": f"{', '.join(target_zones)}구역 {row_num}열에 {rack_num}번 렉(100번대) (1~{max_floor}층, 박스 1~{max_box}번) 총 {count}개 자리가 일괄 생성되었습니다!"
+        "message": f"{', '.join(target_zones)}구역 {row_num}열에 {rack_num}번 렉(100번대) (1~{max_floor}층, 박스 0~{max_box}번) 총 {count}개 자리가 일괄 생성되었습니다!"
     })
 
 @app.route("/api/locations/generate_zone", methods=["POST"])
@@ -879,7 +874,7 @@ def api_locations_generate_zone():
     with conn:
         for row_num, rack_num in sorted(row_rack_pairs):
             for floor_num in range(1, 6):
-                for box_num in [1, 2, 3]:
+                for box_num in [0, 1, 2, 3]:
                     code = f"{zone_val}-{row_num}{rack_num}{floor_num}{box_num}"
                     name, zone_name = database.parse_location_name(code)
                     cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
@@ -895,7 +890,7 @@ def api_locations_generate_zone():
 
 @app.route("/api/locations/generate_floor", methods=["POST"])
 def api_locations_generate_floor():
-    """특정 층수를 선택된 구역 및 렉에 박스 1~3번과 함께 생성"""
+    """특정 층수를 선택된 구역 및 렉에 박스 0~3번과 함께 생성"""
     data = request.json or {}
     floor_val = str(data.get("floor", "")).strip()
     m = re.search(r'\d+', floor_val)
@@ -930,7 +925,7 @@ def api_locations_generate_floor():
                 r_clean = str(r).strip()
                 if not r_clean:
                     continue
-                for box_num in range(1, max_box + 1):
+                for box_num in range(0, max_box + 1):
                     code = f"{z_clean}-{r_clean}{floor_num}{box_num}"
                     name, zone_name = database.parse_location_name(code)
                     cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
@@ -951,8 +946,8 @@ def api_locations_generate_box():
     box_val = str(data.get("box", "")).strip()
     m = re.search(r'\d+', box_val)
     box_num = str(int(m.group(0))) if m else "4"
-    if not box_num.isdigit() or not 1 <= int(box_num) <= 9:
-        return jsonify({"success": False, "message": "박스 번호는 1~9 사이에서 선택해주세요."}), 400
+    if not box_num.isdigit() or not 0 <= int(box_num) <= 9:
+        return jsonify({"success": False, "message": "박스 번호는 0~9 사이에서 선택해주세요."}), 400
 
     conn = database.get_connection()
     def normalize_targets(value):
@@ -1066,7 +1061,7 @@ def api_locations_delete_group():
 
 @app.route("/api/locations/generate_standard", methods=["POST"])
 def api_locations_generate_standard():
-    """A구역, B구역 1열 1~5번 렉 (1~5층, 박스 1~3번) 표준 4자리 세트 일괄 생성"""
+    """A구역, B구역 1열 1~5번 렉 (1~5층, 박스 0~3번) 표준 4자리 세트 일괄 생성"""
     conn = database.get_connection()
     count = 0
     with conn:
@@ -1074,7 +1069,7 @@ def api_locations_generate_standard():
             for row_num in [1]: # 1000번대: 1열
                 for rack_num in range(1, 6): # 100번대: 1~5번 렉
                     for floor_num in range(1, 6): # 10번대: 1~5층
-                        for box_num in [1, 2, 3]:
+                        for box_num in [0, 1, 2, 3]:
                             code = f"{zone_char}-{row_num}{rack_num}{floor_num}{box_num}"
                             name, zone = database.parse_location_name(code)
                             conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)", (code, name, zone))
