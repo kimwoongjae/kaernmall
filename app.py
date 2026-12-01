@@ -91,12 +91,12 @@ def locations():
     loc_list = conn.execute("SELECT code, name, zone FROM locations ORDER BY code ASC").fetchall()
     conn.close()
 
-    # 1000번대가 없는 3자리 레거시 코드와 0번 박스 코드는
+    # 1000번대가 없는 3자리 레거시 코드와 끝자리가 0인 4자리 코드는
     # 재고 참조를 보존하되 QR 인쇄/관리 목록에서는 제외합니다.
     loc_list = [
         loc for loc in loc_list
         if not re.fullmatch(r"[A-Z0-9]+-\d{3}", loc["code"], re.IGNORECASE)
-        and not re.fullmatch(r"[A-Z0-9]+-\d{4}0", loc["code"], re.IGNORECASE)
+        and not re.fullmatch(r"[A-Z0-9]+-\d{3}0", loc["code"], re.IGNORECASE)
     ]
 
     zones_set = set()
