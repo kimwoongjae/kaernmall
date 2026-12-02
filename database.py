@@ -103,22 +103,36 @@ def init_db():
             )
         """)
 
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS app_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        """)
+
         # 기존 장소 코드는 시작 시 자동 삭제하지 않습니다. 데이터 보존을 우선합니다.
 
-        # 표준 자리 생성 (A, B구역 / 1열 / 1~5번 렉 / 1~5층 / 0~3번 박스) — 4자리 코드
-        standard_locations = []
-        for zone_char in ['A', 'B']:
-            for row_num in range(1, 2):   # 1000번대: 1열
-                for rack_num in range(1, 6):  # 100번대: 1~5번 렉
-                    for floor_num in range(1, 6):  # 10번대: 1~5층
-                        for box_num in [0, 1, 2, 3]:
-                            code = f"{zone_char}-{row_num}{rack_num}{floor_num}{box_num}"
-                            name, zone = parse_location_name(code)
-                            standard_locations.append((code, name, zone))
+        seeded = conn.execute(
+            "SELECT value FROM app_meta WHERE key = 'standard_locations_seeded'"
+        ).fetchone()
+        if not seeded:
+            # 새 DB에만 기본 A/B 구역을 한 번 생성합니다. 이후 사용자가 삭제한 구역은 재시작 후에도 복구하지 않습니다.
+            standard_locations = []
+            for zone_char in ['A', 'B']:
+                for row_num in range(1, 2):   # 1000번대: 1열
+                    for rack_num in range(1, 6):  # 100번대: 1~5번 렉
+                        for floor_num in range(1, 6):  # 10번대: 1~5층
+                            for box_num in [0, 1, 2, 3]:
+                                code = f"{zone_char}-{row_num}{rack_num}{floor_num}{box_num}"
+                                name, zone = parse_location_name(code)
+                                standard_locations.append((code, name, zone))
 
-        conn.executemany("""
-            INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)
-        """, standard_locations)
+            conn.executemany("""
+                INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)
+            """, standard_locations)
+            conn.execute(
+                "INSERT OR IGNORE INTO app_meta (key, value) VALUES ('standard_locations_seeded', '1')"
+            )
 
     conn.close()
 

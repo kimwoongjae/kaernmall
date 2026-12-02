@@ -428,11 +428,18 @@
                             <!-- 1. 구역 선택 -->
                             <div class="col-4">
                                 <label class="form-label small fw-bold mb-1">구역</label>
-                                <select id="selZone" class="form-select form-select-sm" onchange="updatePreviewCode()">
-                                    {% for z in zones %}
-                                    <option value="{{ z }}">{{ z }}구역</option>
-                                    {% endfor %}
-                                </select>
+                                <div class="d-flex gap-1">
+                                    <select id="selZone" class="form-select form-select-sm" onchange="updatePreviewCode()">
+                                        {% for z in zones %}
+                                        <option value="{{ z }}">{{ z }}구역</option>
+                                        {% endfor %}
+                                        {% if not zones %}
+                                        <option value="" selected disabled>구역 추가 필요</option>
+                                        {% endif %}
+                                    </select>
+                                    <button type="button" class="btn btn-outline-success btn-sm" onclick="addWarehouseZone()" title="새 구역 추가"><i class="bi bi-plus-lg"></i></button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="deleteSelectedWarehouseZone()" title="선택한 구역 삭제" {% if not zones %}disabled{% endif %}><i class="bi bi-trash3"></i></button>
+                                </div>
                             </div>
 
                             <!-- 1-2. 1000번대 (열) -->
@@ -566,7 +573,7 @@
 
     // 로컬스토리지에서 커스텀 옵션 목록 불러오기
     function loadCustomOptions() {
-        ['selZone', 'selRow', 'selRack', 'selFloor', 'selBox'].forEach(id => {
+        ['selRow', 'selRack', 'selFloor', 'selBox'].forEach(id => {
             const storageKey = 'kaeru_opt_' + id;
             const saved = localStorage.getItem(storageKey);
             if (saved) {
@@ -1120,6 +1127,54 @@
         });
     }
 
+    async function addWarehouseZone() {
+        const rawValue = prompt("추가할 구역 코드를 입력하세요. (예: C, D, A1)");
+        if (!rawValue || !rawValue.trim()) return;
+        const zoneVal = rawValue.trim().toUpperCase().replace(/구역$/, '').trim();
+        if (!/^[A-Z0-9]{1,5}$/.test(zoneVal)) {
+            alert("구역 코드는 영문 대문자와 숫자 1~5자로 입력해주세요.");
+            return;
+        }
+        if (!confirm(`${zoneVal}구역을 추가하고 기존 렉/층 구성에 맞춰 장소 QR을 생성할까요?`)) return;
+
+        try {
+            const response = await fetch('/api/locations/generate_zone', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ zone: zoneVal })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || '구역 추가에 실패했습니다.');
+            alert(result.message);
+            location.reload();
+        } catch (error) {
+            alert(`구역 추가 실패: ${error.message || error}`);
+        }
+    }
+
+    async function deleteSelectedWarehouseZone() {
+        const zoneVal = document.getElementById('selZone')?.value || '';
+        if (!zoneVal) {
+            alert("삭제할 구역을 먼저 선택해주세요.");
+            return;
+        }
+        if (!confirm(`⚠️ ${zoneVal}구역의 모든 장소 QR 코드를 삭제할까요?\n\n해당 구역에 재고가 연결돼 있으면 삭제가 거부됩니다.`)) return;
+
+        try {
+            const response = await fetch('/api/locations/delete_group', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: 'zone', target: zoneVal })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || '구역 삭제에 실패했습니다.');
+            alert(result.message);
+            location.reload();
+        } catch (error) {
+            alert(`구역 삭제 실패: ${error.message || error}`);
+        }
+    }
+
     function updateDirectPreview() {
         const code = document.getElementById('directCodeInput')?.value.trim().toUpperCase() || '미입력';
         const name = document.getElementById('directNameInput')?.value.trim() || '미입력';
@@ -1141,6 +1196,10 @@
             payload = { code: code, name: name };
         } else {
             const zone = document.getElementById('selZone').value;
+            if (!zone) {
+                alert("장소를 등록하기 전에 구역을 추가해주세요.");
+                return;
+            }
             const row = document.getElementById('selRow').value;
             const rack = document.getElementById('selRack').value;
             const floor = document.getElementById('selFloor').value;

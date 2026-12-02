@@ -121,7 +121,7 @@ def locations():
                 floors_set.add(num_part[1])
                 boxes_set.add(num_part[2])
 
-    zones = sorted(list(zones_set)) if zones_set else ["A", "B"]
+    zones = sorted(list(zones_set))
     rows = sorted(list(rows_set), key=lambda x: int(x)) if rows_set else ["1"]
     racks = sorted(list(racks_set), key=lambda x: int(x)) if racks_set else ["1", "2", "3", "4", "5"]
     floors = sorted(list(floors_set), key=lambda x: int(x)) if floors_set else ["1", "2", "3", "4", "5"]
@@ -853,10 +853,13 @@ def api_locations_generate_zone():
     """새로운 구역(예: C구역)을 기존 렉/층/박스 세트와 함께 자동 일괄 생성"""
     data = request.json or {}
     zone_val = str(data.get("zone", "")).strip().upper().replace("구역", "")
-    if not zone_val:
-        return jsonify({"success": False, "message": "생성할 구역 영문/기호를 입력해주세요."}), 400
+    if not re.fullmatch(r"[A-Z0-9]{1,5}", zone_val):
+        return jsonify({"success": False, "message": "구역 코드는 영문 대문자와 숫자 1~5자로 입력해주세요."}), 400
 
     conn = database.get_connection()
+    if conn.execute("SELECT 1 FROM locations WHERE code LIKE ? LIMIT 1", (f"{zone_val}-%",)).fetchone():
+        conn.close()
+        return jsonify({"success": False, "message": f"{zone_val}구역은 이미 있습니다."}), 409
     # 기존 4자리 코드에서 열(1000)과 렉(100)을 함께 읽어 코드 체계를 유지합니다.
     existing_rows = conn.execute("SELECT code FROM locations WHERE code LIKE '%-%'").fetchall()
     row_rack_pairs = set()
@@ -1019,6 +1022,21 @@ def api_locations_delete_group():
         return jsonify({"success": False, "message": "삭제할 대상이 없습니다."}), 400
 
     conn = database.get_connection()
+    if del_type == "zone":
+        zone_clean = target.replace("구역", "")
+        if not re.fullmatch(r"[A-Z0-9]{1,5}", zone_clean):
+            conn.close()
+            return jsonify({"success": False, "message": "구역 코드는 영문 대문자와 숫자 1~5자로 입력해주세요."}), 400
+        assigned_count = conn.execute(
+            "SELECT COUNT(*) FROM items WHERE location_code LIKE ?", (f"{zone_clean}-%",)
+        ).fetchone()[0]
+        if assigned_count:
+            conn.close()
+            return jsonify({
+                "success": False,
+                "message": f"{zone_clean}구역에 상품 {assigned_count}건이 연결되어 있습니다. 먼저 재고조회에서 다른 구역으로 이동해주세요."
+            }), 409
+
     count = 0
     with conn:
         if del_type == "row":
@@ -1049,8 +1067,10 @@ def api_locations_delete_group():
             count = cur.rowcount
             msg = f"{box_digit}번 박스(1번대) 전체 {count}개 자리가 일괄 삭제되었습니다."
         elif del_type == "zone":
-            zone_clean = target.replace("구역", "")
-            cur = conn.execute("DELETE FROM locations WHERE code LIKE ? OR zone LIKE ?", (f"{zone_clean}-%", f"{zone_clean}%"))
+            cur = conn.execute(
+                "DELETE FROM locations WHERE code LIKE ? OR zone = ?",
+                (f"{zone_clean}-%", f"{zone_clean}구역"),
+            )
             count = cur.rowcount
             msg = f"{zone_clean}구역 전체 {count}개 자리가 일괄 삭제되었습니다."
         else:
