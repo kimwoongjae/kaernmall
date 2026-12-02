@@ -207,6 +207,17 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
+                <div class="alert alert-secondary py-2 mb-3">
+                    <div class="fw-bold mb-1">자리 번호대 사용 설정</div>
+                    <div class="d-flex flex-wrap gap-3">
+                        <div class="form-check"><input class="form-check-input dimension-setting" type="checkbox" id="dimensionUseRow" data-dimension="row" {% if dimension_settings.row %}checked{% endif %}><label class="form-check-label" for="dimensionUseRow">1000번대 열 사용</label></div>
+                        <div class="form-check"><input class="form-check-input dimension-setting" type="checkbox" id="dimensionUseRack" data-dimension="rack" {% if dimension_settings.rack %}checked{% endif %}><label class="form-check-label" for="dimensionUseRack">100번대 렉 사용</label></div>
+                        <div class="form-check"><input class="form-check-input dimension-setting" type="checkbox" id="dimensionUseFloor" data-dimension="floor" {% if dimension_settings.floor %}checked{% endif %}><label class="form-check-label" for="dimensionUseFloor">10번대 층 사용</label></div>
+                        <div class="form-check"><input class="form-check-input dimension-setting" type="checkbox" id="dimensionUseBox" data-dimension="box" {% if dimension_settings.box %}checked{% endif %}><label class="form-check-label" for="dimensionUseBox">1번대 박스 사용</label></div>
+                    </div>
+                    <div class="small mt-1">해제한 번호대는 새 자리 생성 시 열·렉·층은 1, 박스는 0으로 고정합니다. QR 코드는 기존 네 자리 형식을 유지합니다.</div>
+                    <button type="button" class="btn btn-outline-primary btn-sm mt-2" onclick="saveDimensionSettings()">번호대 설정 저장</button>
+                </div>
                 <!-- 탭 메뉴: 1000번대(열) 일괄 / 100번대(렉) 일괄 / 층(10번대) 일괄 / 박스(1번대) 일괄 / 구역 일괄생성 / 단일 조합 / 직접입력 -->
                 <ul class="nav nav-pills nav-fill mb-3" id="locAddTabs" role="tablist">
                     <li class="nav-item">
@@ -457,7 +468,7 @@
                             <div class="col-4">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <label class="form-label small fw-bold mb-0">1000번대(열)</label>
-                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size: 0.68rem;" onclick="addCustomOption('selRow', '추가할 열 번호(숫자 1자리)를 입력하세요:', 'selRow', '열')">+추가</button>
+                                    <div class="btn-group btn-group-sm"><button type="button" class="btn btn-outline-primary py-0 px-1" data-dimension-add="row" onclick="addCustomOption('selRow', '추가할 열 번호(숫자 1자리)를 입력하세요:', 'selRow', '열')">+추가</button><button type="button" class="btn btn-outline-danger py-0 px-1" onclick="deleteSelectedDimension('row','selRow')">선택 삭제</button></div>
                                 </div>
                                 <select id="selRow" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                     {% for rw in rows %}
@@ -473,7 +484,7 @@
                             <div class="col-4">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <label class="form-label small fw-bold mb-0">100번대(렉)</label>
-                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size: 0.68rem;" onclick="addCustomOption('selRack', '추가할 렉 번호(숫자 1자리)를 입력하세요:', 'selRack', '번 렉')">+추가</button>
+                                    <div class="btn-group btn-group-sm"><button type="button" class="btn btn-outline-primary py-0 px-1" data-dimension-add="rack" onclick="addCustomOption('selRack', '추가할 렉 번호(숫자 1자리)를 입력하세요:', 'selRack', '번 렉')">+추가</button><button type="button" class="btn btn-outline-danger py-0 px-1" onclick="deleteSelectedDimension('rack','selRack')">선택 삭제</button></div>
                                 </div>
                                 <select id="selRack" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                     {% for r in racks %}
@@ -486,7 +497,7 @@
                             <div class="col-6">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <label class="form-label small fw-bold mb-0">10번대 (층수)</label>
-                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size: 0.68rem;" onclick="addCustomOption('selFloor', '추가할 층수 번호를 입력하세요:', 'selFloor', '층')">+추가</button>
+                                    <div class="btn-group btn-group-sm"><button type="button" class="btn btn-outline-primary py-0 px-1" data-dimension-add="floor" onclick="addCustomOption('selFloor', '추가할 층수 번호를 입력하세요:', 'selFloor', '층')">+추가</button><button type="button" class="btn btn-outline-danger py-0 px-1" onclick="deleteSelectedDimension('floor','selFloor')">선택 삭제</button></div>
                                 </div>
                                 <select id="selFloor" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                     <option value="1" selected>1층</option>
@@ -502,7 +513,7 @@
                             <div class="col-6">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <label class="form-label small fw-bold mb-0">1번대 (세부 박스)</label>
-                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size: 0.68rem;" onclick="addCustomOption('selBox', '추가할 박스 번호를 입력하세요:', 'selBox', '번 박스')">+추가</button>
+                                    <div class="btn-group btn-group-sm"><button type="button" class="btn btn-outline-primary py-0 px-1" data-dimension-add="box" onclick="addCustomOption('selBox', '추가할 박스 번호를 입력하세요:', 'selBox', '번 박스')">+추가</button><button type="button" class="btn btn-outline-danger py-0 px-1" onclick="deleteSelectedDimension('box','selBox')">선택 삭제</button></div>
                                 </div>
                                 <select id="selBox" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                     <option value="0">0 (0번 박스)</option>
@@ -578,6 +589,48 @@
         floor: '.btn-floor-filter', box: '.btn-box-filter'
     };
     let activeTab = 'combo';
+    const dimensionSettings = {{ dimension_settings|tojson }};
+    const dimensionControls = {
+        row: { select: 'selRow', fallback: '1', zone: 'zoneUseRow' },
+        rack: { select: 'selRack', fallback: '1', zone: 'zoneUseRack' },
+        floor: { select: 'selFloor', fallback: '1', zone: 'zoneUseFloor' },
+        box: { select: 'selBox', fallback: '0', zone: 'zoneUseBox' }
+    };
+
+    function applyDimensionSettings() {
+        Object.entries(dimensionControls).forEach(([key, control]) => {
+            const enabled = Boolean(dimensionSettings[key]);
+            document.querySelectorAll(`[data-dimension-add="${key}"]`).forEach(button => {
+                button.disabled = !enabled;
+            });
+            const zoneOption = document.getElementById(control.zone);
+            if (zoneOption) {
+                zoneOption.disabled = !enabled;
+                if (!enabled) zoneOption.checked = false;
+            }
+        });
+        updatePreviewCode();
+    }
+
+    async function saveDimensionSettings() {
+        const dimensions = {};
+        document.querySelectorAll('.dimension-setting').forEach(input => {
+            dimensions[input.dataset.dimension] = input.checked;
+        });
+        try {
+            const response = await fetch('/api/locations/dimensions', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dimensions })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || '설정 저장에 실패했습니다.');
+            Object.assign(dimensionSettings, result.dimensions);
+            applyDimensionSettings();
+            alert(result.message);
+        } catch (error) {
+            alert(`번호대 설정 저장 실패: ${error.message || error}`);
+        }
+    }
 
     document.getElementById('tab-combo-btn')?.addEventListener('click', () => { activeTab = 'combo'; updatePreviewCode(); });
     document.getElementById('tab-direct-btn')?.addEventListener('click', () => { activeTab = 'direct'; updateDirectPreview(); });
@@ -638,8 +691,8 @@
         if (!inputVal || !inputVal.trim()) return;
 
         const cleanVal = inputVal.trim().toUpperCase();
-        if (selectId === 'selBox' && (!/^[0-9]$/.test(cleanVal))) {
-            alert("박스 번호는 0~9 사이에서 입력해주세요.");
+        if (selectId !== 'selZone' && (!/^[0-9]$/.test(cleanVal))) {
+            alert("번호대 값은 0~9 사이의 한 자리 숫자로 입력해주세요.");
             return;
         }
         for (let i = 0; i < sel.options.length; i++) {
@@ -681,6 +734,37 @@
         sel.remove(curIdx);
         saveOptionsToStorage(selectId);
         updatePreviewCode();
+    }
+
+    async function deleteSelectedDimension(type, selectId) {
+        const select = document.getElementById(selectId);
+        const target = select?.value;
+        if (target === undefined || target === '') {
+            alert('삭제할 번호를 선택해주세요.');
+            return;
+        }
+        const labels = { row: '1000번대 열', rack: '100번대 렉', floor: '10번대 층', box: '1번대 박스' };
+        if (!confirm(`${labels[type]} ${target}에 해당하는 모든 구역의 자리 QR을 삭제할까요?\n재고가 연결된 자리는 삭제되지 않습니다.`)) return;
+        try {
+            const response = await fetch('/api/locations/delete_group', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type, target })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || '삭제에 실패했습니다.');
+            const optionKey = 'kaeru_opt_' + selectId;
+            const saved = localStorage.getItem(optionKey);
+            if (saved) {
+                try {
+                    const options = JSON.parse(saved).filter(item => String(item.val) !== String(target));
+                    localStorage.setItem(optionKey, JSON.stringify(options));
+                } catch (e) { localStorage.removeItem(optionKey); }
+            }
+            alert(result.message);
+            location.reload();
+        } catch (error) {
+            alert(`번호 삭제 실패: ${error.message || error}`);
+        }
     }
 
     function toggleLocationFilter(dimension, value, btn) {
@@ -794,16 +878,19 @@
             return;
         }
         const zone = document.getElementById('selZone')?.value || 'A';
-        const row = document.getElementById('selRow')?.value || '1';
-        const rack = document.getElementById('selRack')?.value || '1';
-        const floor = document.getElementById('selFloor')?.value || '1';
-        const box = document.getElementById('selBox')?.value ?? '1';
+        const row = dimensionSettings.row ? (document.getElementById('selRow')?.value || '1') : '1';
+        const rack = dimensionSettings.rack ? (document.getElementById('selRack')?.value || '1') : '1';
+        const floor = dimensionSettings.floor ? (document.getElementById('selFloor')?.value || '1') : '1';
+        const box = dimensionSettings.box ? (document.getElementById('selBox')?.value ?? '1') : '0';
 
         const code = `${zone}-${row}${rack}${floor}${box}`;
         document.getElementById('previewCode').innerText = code;
 
-        let name = `${zone}구역 ${row}열 ${rack}번 렉 ${floor}층`;
-        name += ` (${box}번 박스)`;
+        let name = `${zone}구역`;
+        if (dimensionSettings.row) name += ` ${row}열`;
+        if (dimensionSettings.rack) name += ` ${rack}번 렉`;
+        if (dimensionSettings.floor) name += ` ${floor}층`;
+        if (dimensionSettings.box) name += ` (${box}번 박스)`;
         document.getElementById('previewName').innerText = name;
     }
 
@@ -1079,10 +1166,10 @@
     // 3. 구역 일괄 생성
     function getZoneDimensionOptions() {
         return {
-            include_row: document.getElementById('zoneUseRow').checked,
-            include_rack: document.getElementById('zoneUseRack').checked,
-            include_floor: document.getElementById('zoneUseFloor').checked,
-            include_box: document.getElementById('zoneUseBox').checked
+            include_row: dimensionSettings.row && document.getElementById('zoneUseRow').checked,
+            include_rack: dimensionSettings.rack && document.getElementById('zoneUseRack').checked,
+            include_floor: dimensionSettings.floor && document.getElementById('zoneUseFloor').checked,
+            include_box: dimensionSettings.box && document.getElementById('zoneUseBox').checked
         };
     }
 
@@ -1220,10 +1307,10 @@
                 alert("장소를 등록하기 전에 구역을 추가해주세요.");
                 return;
             }
-            const row = document.getElementById('selRow').value;
-            const rack = document.getElementById('selRack').value;
-            const floor = document.getElementById('selFloor').value;
-            const box = document.getElementById('selBox').value;
+            const row = dimensionSettings.row ? document.getElementById('selRow').value : '1';
+            const rack = dimensionSettings.rack ? document.getElementById('selRack').value : '1';
+            const floor = dimensionSettings.floor ? document.getElementById('selFloor').value : '1';
+            const box = dimensionSettings.box ? document.getElementById('selBox').value : '0';
             payload = { zone: zone, row: row, rack: rack, floor: floor, box: box };
         }
 
@@ -1299,6 +1386,6 @@
         location.reload();
     }
 
-    window.addEventListener('DOMContentLoaded', loadCustomOptions);
+    window.addEventListener('DOMContentLoaded', () => { loadCustomOptions(); applyDimensionSettings(); });
 </script>
 {% endblock %}

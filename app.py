@@ -2,6 +2,7 @@ import os
 import re
 import io
 import uuid
+import json
 import socket
 import datetime
 from functools import lru_cache
@@ -13,6 +14,27 @@ import database
 
 app = Flask(__name__)
 database.init_db()
+
+LOCATION_DIMENSION_DEFAULTS = {"row": True, "rack": True, "floor": True, "box": True}
+
+
+def get_location_dimension_settings(conn):
+    saved = conn.execute(
+        "SELECT value FROM app_meta WHERE key = 'location_dimension_settings'"
+    ).fetchone()
+    if not saved:
+        return LOCATION_DIMENSION_DEFAULTS.copy()
+    try:
+        values = json.loads(saved["value"])
+    except (TypeError, ValueError):
+        values = {}
+    return {key: bool(values.get(key, default))
+            for key, default in LOCATION_DIMENSION_DEFAULTS.items()}
+
+
+def fixed_dimension_value(enabled, value, neutral):
+    """코드는 4자리 형식을 유지하고, 미사용 자릿수는 중립값으로 고정한다."""
+    return str(value) if enabled else str(neutral)
 
 
 def migrate_legacy_box4_locations():
@@ -89,6 +111,7 @@ def inventory():
 def locations():
     conn = database.get_connection()
     loc_list = conn.execute("SELECT code, name, zone FROM locations ORDER BY code ASC").fetchall()
+    dimension_settings = get_location_dimension_settings(conn)
     conn.close()
 
     # 1000번대가 없는 3자리 레거시 코드만 QR 인쇄/관리 목록에서 제외합니다.
@@ -131,8 +154,37 @@ def locations():
     return render_template(
         "locations.html", locations=loc_list, zones=zones, rows=rows,
         racks=racks, floors=floors, boxes=boxes,
-        storage_warning=storage_warning,
+        storage_warning=storage_warning, dimension_settings=dimension_settings,
     )
+
+
+@app.route("/api/locations/dimensions", methods=["GET", "POST"])
+def api_locations_dimensions():
+    conn = database.get_connection()
+    if request.method == "GET":
+        settings = get_location_dimension_settings(conn)
+        conn.close()
+        return jsonify({"success": True, "dimensions": settings})
+
+    data = request.json or {}
+    submitted = data.get("dimensions")
+    if not isinstance(submitted, dict) or any(
+        key not in submitted or not isinstance(submitted[key], bool)
+        for key in LOCATION_DIMENSION_DEFAULTS
+    ):
+        conn.close()
+        return jsonify({"success": False, "message": "네 단계의 사용 설정을 모두 지정해주세요."}), 400
+
+    settings = {key: submitted[key] for key in LOCATION_DIMENSION_DEFAULTS}
+    with conn:
+        conn.execute(
+            "INSERT INTO app_meta (key, value) VALUES ('location_dimension_settings', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (json.dumps(settings, ensure_ascii=False),),
+        )
+    conn.close()
+    return jsonify({"success": True, "dimensions": settings,
+                    "message": "자리 번호 단계 사용 설정을 저장했습니다."})
 
 # --------------------------------------------------------------------------
 # QR 코드 실시간 이미지 생성 라우트
@@ -710,6 +762,13 @@ def api_locations_add():
         rack_val = str(data.get("rack", "1")).strip()
         floor_val = str(data.get("floor", "1")).strip()
         box_val = str(data.get("box", "1")).strip()
+        conn = database.get_connection()
+        dimensions = get_location_dimension_settings(conn)
+        conn.close()
+        row_val = fixed_dimension_value(dimensions["row"], row_val, 1)
+        rack_val = fixed_dimension_value(dimensions["rack"], rack_val, 1)
+        floor_val = fixed_dimension_value(dimensions["floor"], floor_val, 1)
+        box_val = fixed_dimension_value(dimensions["box"], box_val, 0)
         if not box_val.isdigit() or not 0 <= int(box_val) <= 9:
             return jsonify({"success": False, "message": "박스 번호는 0~9 사이에서 선택해주세요."}), 400
         box_val = str(int(box_val))
@@ -769,6 +828,10 @@ def api_locations_generate_row():
     row_num = m.group(0)[0] if m else "1"
 
     conn = database.get_connection()
+    dimensions = get_location_dimension_settings(conn)
+    if not dimensions["row"]:
+        conn.close()
+        return jsonify({"success": False, "message": "1000번대(열)를 사용 중지했습니다. 설정에서 다시 켜주세요."}), 409
     target_zones = data.get("zones", [])
     if isinstance(target_zones, str):
         target_zones = [target_zones]
@@ -780,15 +843,19 @@ def api_locations_generate_row():
     max_floor = int(data.get("max_floor", 5))
     max_box = int(data.get("max_box", 3))
 
+    racks = range(1, max_rack + 1) if dimensions["rack"] else [1]
+    floors = range(1, max_floor + 1) if dimensions["floor"] else [1]
+    boxes = range(0, max_box + 1) if dimensions["box"] else [0]
+
     count = 0
     with conn:
         for z in target_zones:
             z_clean = str(z).strip().upper().replace("구역", "")
             if not z_clean:
                 continue
-            for r in range(1, max_rack + 1):
-                for f in range(1, max_floor + 1):
-                    for b in range(0, max_box + 1):
+            for r in racks:
+                for f in floors:
+                    for b in boxes:
                         code = f"{z_clean}-{row_num}{r}{f}{b}"
                         name, zone_name = database.parse_location_name(code)
                         cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
@@ -815,6 +882,11 @@ def api_locations_generate_rack():
 
     # 대상 구역들 (기본 A, B 또는 기존 DB에 있는 구역들)
     conn = database.get_connection()
+    dimensions = get_location_dimension_settings(conn)
+    if not dimensions["rack"]:
+        conn.close()
+        return jsonify({"success": False, "message": "100번대(렉)를 사용 중지했습니다. 설정에서 다시 켜주세요."}), 409
+    row_num = fixed_dimension_value(dimensions["row"], row_num, 1)
     target_zones = data.get("zones", [])
     if isinstance(target_zones, str):
         target_zones = [target_zones]
@@ -826,6 +898,8 @@ def api_locations_generate_rack():
 
     max_floor = int(data.get("max_floor", 5))
     max_box = int(data.get("max_box", 3))
+    floors = range(1, max_floor + 1) if dimensions["floor"] else [1]
+    boxes = range(0, max_box + 1) if dimensions["box"] else [0]
 
     count = 0
     with conn:
@@ -833,8 +907,8 @@ def api_locations_generate_rack():
             z_clean = str(z).strip().upper().replace("구역", "")
             if not z_clean:
                 continue
-            for floor_num in range(1, max_floor + 1):
-                for box_num in range(0, max_box + 1):
+            for floor_num in floors:
+                for box_num in boxes:
                     code = f"{z_clean}-{row_num}{rack_num}{floor_num}{box_num}"
                     name, zone_name = database.parse_location_name(code)
                     cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
@@ -862,6 +936,7 @@ def api_locations_generate_zone():
     include_box = bool(data.get("include_box", True))
 
     conn = database.get_connection()
+    dimensions = get_location_dimension_settings(conn)
     # 기존 장소에서 사용하는 열/렉 번호를 새 구역에 적용합니다.
     existing_rows = conn.execute("SELECT code FROM locations WHERE code LIKE '%-%'").fetchall()
     rows = set()
@@ -874,10 +949,10 @@ def api_locations_generate_zone():
         elif len(parts) == 2 and len(parts[1]) == 3 and parts[1].isdigit():
             racks.add(int(parts[1][0]))
 
-    rows = sorted(rows) if include_row and rows else [1]
-    racks = sorted(racks) if include_rack and racks else ([1, 2, 3, 4, 5] if include_rack else [1])
-    floors = list(range(1, 6)) if include_floor else [1]
-    boxes = [0, 1, 2, 3] if include_box else [1]
+    rows = sorted(rows) if include_row and dimensions["row"] and rows else [1]
+    racks = sorted(racks) if include_rack and dimensions["rack"] and racks else ([1, 2, 3, 4, 5] if include_rack and dimensions["rack"] else [1])
+    floors = list(range(1, 6)) if include_floor and dimensions["floor"] else [1]
+    boxes = [0, 1, 2, 3] if include_box and dimensions["box"] else [0]
 
     count = 0
     with conn:
@@ -907,6 +982,10 @@ def api_locations_generate_floor():
     floor_num = m.group(0)[0] if m else "6"
 
     conn = database.get_connection()
+    dimensions = get_location_dimension_settings(conn)
+    if not dimensions["floor"]:
+        conn.close()
+        return jsonify({"success": False, "message": "10번대(층)를 사용 중지했습니다. 설정에서 다시 켜주세요."}), 409
     # 대상 구역들
     target_zones = data.get("zones", [])
     if isinstance(target_zones, str):
@@ -915,15 +994,29 @@ def api_locations_generate_floor():
         db_zones = conn.execute("SELECT DISTINCT SUBSTR(code, 1, INSTR(code, '-') - 1) as z FROM locations WHERE code LIKE '%-%'").fetchall()
         target_zones = [z["z"] for z in db_zones if z["z"]] or ["A", "B"]
 
-    # 대상 렉들
-    target_racks = data.get("racks", [])
-    if isinstance(target_racks, str):
-        target_racks = [target_racks]
+    # 기존 4자리 코드에서 실제 사용하는 열과 렉 번호를 조회합니다.
+    existing_codes = conn.execute("SELECT code FROM locations WHERE code LIKE '%-%'").fetchall()
+    target_rows = set()
+    target_racks = set()
+    for existing in existing_codes:
+        match = re.fullmatch(r"[A-Z0-9]+-(\d{4})", str(existing["code"]).upper())
+        if match:
+            target_rows.add(match.group(1)[0])
+            target_racks.add(match.group(1)[1])
+        else:
+            match = re.fullmatch(r"[A-Z0-9]+-(\d{3})", str(existing["code"]).upper())
+            if match:
+                target_rows.add("1")
+                target_racks.add(match.group(1)[0])
+    target_rows = sorted(target_rows) if dimensions["row"] else ["1"]
+    target_racks = sorted(target_racks) if dimensions["rack"] else ["1"]
+    if not target_rows:
+        target_rows = ["1"]
     if not target_racks:
-        db_racks = conn.execute("SELECT DISTINCT SUBSTR(SUBSTR(code, INSTR(code, '-') + 1), 1, 1) as r FROM locations WHERE code LIKE '%-%'").fetchall()
-        target_racks = sorted(list(set(r["r"] for r in db_racks if r["r"] and r["r"].isdigit()))) or ["1", "2", "3", "4", "5"]
+        target_racks = ["1", "2", "3", "4", "5"] if dimensions["rack"] else ["1"]
 
     max_box = int(data.get("max_box", 3))
+    boxes = range(0, max_box + 1) if dimensions["box"] else [0]
 
     count = 0
     with conn:
@@ -931,22 +1024,23 @@ def api_locations_generate_floor():
             z_clean = str(z).strip().upper().replace("구역", "")
             if not z_clean:
                 continue
-            for r in target_racks:
-                r_clean = str(r).strip()
-                if not r_clean:
-                    continue
-                for box_num in range(0, max_box + 1):
-                    code = f"{z_clean}-{r_clean}{floor_num}{box_num}"
-                    name, zone_name = database.parse_location_name(code)
-                    cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
-                                       (code, name, zone_name))
-                    count += cur.rowcount
+            for row_num in target_rows:
+                for r in target_racks:
+                    r_clean = str(r).strip()
+                    if not r_clean:
+                        continue
+                    for box_num in boxes:
+                        code = f"{z_clean}-{row_num}{r_clean}{floor_num}{box_num}"
+                        name, zone_name = database.parse_location_name(code)
+                        cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
+                                           (code, name, zone_name))
+                        count += cur.rowcount
     conn.close()
     return jsonify({
         "success": True,
         "count": count,
         "floor": floor_num,
-        "message": f"{', '.join(target_zones)}구역 ({', '.join(target_racks)}00번대 렉)에 {floor_num}층 (10번대) 총 {count}개 자리가 일괄 생성되었습니다!"
+        "message": f"{', '.join(target_zones)}구역 ({', '.join(target_racks)}번 렉)에 {floor_num}층 자리를 열 {', '.join(target_rows)} 기준 총 {count}개 생성했습니다."
     })
 
 @app.route("/api/locations/generate_box", methods=["POST"])
@@ -960,6 +1054,10 @@ def api_locations_generate_box():
         return jsonify({"success": False, "message": "박스 번호는 0~9 사이에서 선택해주세요."}), 400
 
     conn = database.get_connection()
+    dimensions = get_location_dimension_settings(conn)
+    if not dimensions["box"]:
+        conn.close()
+        return jsonify({"success": False, "message": "1번대(박스)를 사용 중지했습니다. 설정에서 다시 켜주세요."}), 409
     def normalize_targets(value):
         if isinstance(value, str):
             value = [value]
@@ -994,12 +1092,15 @@ def api_locations_generate_box():
             for floor in range(1, 6)
         }
     slots = {
-        (zone, row, rack, floor)
+        (zone,
+         row if dimensions["row"] else "1",
+         rack if dimensions["rack"] else "1",
+         floor if dimensions["floor"] else "1")
         for zone, row, rack, floor in slots
         if (not requested_zones or zone in requested_zones)
-        and (not requested_rows or row in requested_rows)
-        and (not requested_racks or rack in requested_racks)
-        and (not requested_floors or floor in requested_floors)
+        and (not dimensions["row"] or not requested_rows or row in requested_rows)
+        and (not dimensions["rack"] or not requested_racks or rack in requested_racks)
+        and (not dimensions["floor"] or not requested_floors or floor in requested_floors)
     }
 
     count = 0
@@ -1029,7 +1130,34 @@ def api_locations_delete_group():
         return jsonify({"success": False, "message": "삭제할 대상이 없습니다."}), 400
 
     conn = database.get_connection()
-    if del_type == "zone":
+    suffix = "SUBSTR(l.code, INSTR(l.code, '-') + 1)"
+    if del_type in {"row", "rack", "floor", "box"}:
+        if not re.fullmatch(r"\d", target):
+            conn.close()
+            return jsonify({"success": False, "message": "번호대 값은 0~9의 한 자리 숫자여야 합니다."}), 400
+        if del_type == "row":
+            where, params, label = f"LENGTH({suffix}) = 4 AND SUBSTR({suffix}, 1, 1) = ?", (target,), f"{target}000번대 열"
+        elif del_type == "rack":
+            where = f"((LENGTH({suffix}) = 4 AND SUBSTR({suffix}, 2, 1) = ?) OR (LENGTH({suffix}) = 3 AND SUBSTR({suffix}, 1, 1) = ?))"
+            params, label = (target, target), f"{target}00번대 렉"
+        elif del_type == "floor":
+            where = f"((LENGTH({suffix}) = 4 AND SUBSTR({suffix}, 3, 1) = ?) OR (LENGTH({suffix}) = 3 AND SUBSTR({suffix}, 2, 1) = ?))"
+            params, label = (target, target), f"{target}층(10번대)"
+        else:
+            where, params, label = f"LENGTH({suffix}) IN (3, 4) AND SUBSTR({suffix}, -1, 1) = ?", (target,), f"{target}번 박스(1번대)"
+
+        condition = f"{where} AND l.code LIKE '%-%' AND {suffix} NOT GLOB '*[^0-9]*'"
+        assigned_count = conn.execute(
+            f"SELECT COUNT(*) FROM items i JOIN locations l ON l.code = i.location_code WHERE {condition}", params
+        ).fetchone()[0]
+        if assigned_count:
+            conn.close()
+            return jsonify({"success": False, "message": f"{label}에 재고 {assigned_count}건이 연결되어 있어 삭제할 수 없습니다. 먼저 재고를 다른 자리로 이동해주세요."}), 409
+        with conn:
+            cur = conn.execute(f"DELETE FROM locations WHERE code IN (SELECT l.code FROM locations l WHERE {condition})", params)
+            count = cur.rowcount
+        msg = f"{label} 전체 {count}개 자리가 일괄 삭제되었습니다."
+    elif del_type == "zone":
         zone_clean = target.replace("구역", "")
         if not re.fullmatch(r"[A-Z0-9]{1,5}", zone_clean):
             conn.close()
@@ -1039,50 +1167,14 @@ def api_locations_delete_group():
         ).fetchone()[0]
         if assigned_count:
             conn.close()
-            return jsonify({
-                "success": False,
-                "message": f"{zone_clean}구역에 상품 {assigned_count}건이 연결되어 있습니다. 먼저 재고조회에서 다른 구역으로 이동해주세요."
-            }), 409
-
-    count = 0
-    with conn:
-        if del_type == "row":
-            m = re.search(r'\d+', target)
-            row_digit = m.group(0)[0] if m else target[0]
-            # 4자리 코드의 첫번째 숫자: A-1110 -> 1열
-            cur = conn.execute("DELETE FROM locations WHERE code LIKE ? AND LENGTH(SUBSTR(code, INSTR(code, '-') + 1)) = 4 AND SUBSTR(code, INSTR(code, '-') + 1, 1) = ?", (f"%-{row_digit}%", row_digit))
+            return jsonify({"success": False, "message": f"{zone_clean}구역에 상품 {assigned_count}건이 연결되어 있습니다. 먼저 재고조회에서 다른 구역으로 이동해주세요."}), 409
+        with conn:
+            cur = conn.execute("DELETE FROM locations WHERE code LIKE ? OR zone = ?", (f"{zone_clean}-%", f"{zone_clean}구역"))
             count = cur.rowcount
-            msg = f"{row_digit}000번대 ({row_digit}열) 전체 {count}개 자리가 일괄 삭제되었습니다."
-        elif del_type == "rack":
-            m = re.search(r'\d+', target)
-            rack_digit = m.group(0)[0] if m else target[0]
-            cur = conn.execute("DELETE FROM locations WHERE code LIKE ?", (f"%-{rack_digit}%",))
-            count = cur.rowcount
-            msg = f"{rack_digit}00번대 렉 전체 {count}개 자리가 일괄 삭제되었습니다."
-        elif del_type == "floor":
-            m = re.search(r'\d+', target)
-            floor_digit = m.group(0)[0] if m else target[0]
-            # code 형태: A-160, B-261 등 (중간 10번대 자리가 floor_digit)
-            cur = conn.execute("DELETE FROM locations WHERE code LIKE ? AND SUBSTR(SUBSTR(code, INSTR(code, '-') + 1), 2, 1) = ?", (f"%-__%", floor_digit))
-            count = cur.rowcount
-            msg = f"{floor_digit}층(10번대) 전체 {count}개 자리가 일괄 삭제되었습니다."
-        elif del_type == "box":
-            m = re.search(r'\d+', target)
-            box_digit = m.group(0) if m else target
-            # code 형태: A-113, A-114 등 (끝 1번대 자리가 box_digit)
-            cur = conn.execute("DELETE FROM locations WHERE code LIKE ?", (f"%{box_digit}",))
-            count = cur.rowcount
-            msg = f"{box_digit}번 박스(1번대) 전체 {count}개 자리가 일괄 삭제되었습니다."
-        elif del_type == "zone":
-            cur = conn.execute(
-                "DELETE FROM locations WHERE code LIKE ? OR zone = ?",
-                (f"{zone_clean}-%", f"{zone_clean}구역"),
-            )
-            count = cur.rowcount
-            msg = f"{zone_clean}구역 전체 {count}개 자리가 일괄 삭제되었습니다."
-        else:
-            conn.close()
-            return jsonify({"success": False, "message": "알 수 없는 삭제 형식입니다."}), 400
+        msg = f"{zone_clean}구역 전체 {count}개 자리가 일괄 삭제되었습니다."
+    else:
+        conn.close()
+        return jsonify({"success": False, "message": "알 수 없는 삭제 형식입니다."}), 400
     conn.close()
     return jsonify({"success": True, "count": count, "message": msg})
 
@@ -1090,13 +1182,14 @@ def api_locations_delete_group():
 def api_locations_generate_standard():
     """A구역, B구역 1열 1~5번 렉 (1~5층, 박스 0~3번) 표준 4자리 세트 일괄 생성"""
     conn = database.get_connection()
+    dimensions = get_location_dimension_settings(conn)
     count = 0
     with conn:
         for zone_char in ['A', 'B']:
-            for row_num in [1]: # 1000번대: 1열
-                for rack_num in range(1, 6): # 100번대: 1~5번 렉
-                    for floor_num in range(1, 6): # 10번대: 1~5층
-                        for box_num in [0, 1, 2, 3]:
+            for row_num in ([1] if dimensions["row"] else [1]):
+                for rack_num in (range(1, 6) if dimensions["rack"] else [1]):
+                    for floor_num in (range(1, 6) if dimensions["floor"] else [1]):
+                        for box_num in ([0, 1, 2, 3] if dimensions["box"] else [0]):
                             code = f"{zone_char}-{row_num}{rack_num}{floor_num}{box_num}"
                             name, zone = database.parse_location_name(code)
                             conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)", (code, name, zone))
