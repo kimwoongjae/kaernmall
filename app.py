@@ -850,45 +850,52 @@ def api_locations_generate_rack():
 
 @app.route("/api/locations/generate_zone", methods=["POST"])
 def api_locations_generate_zone():
-    """새로운 구역(예: C구역)을 기존 렉/층/박스 세트와 함께 자동 일괄 생성"""
+    """구역에 누락된 장소 QR을 선택한 코드 단계에 따라 보충 생성합니다."""
     data = request.json or {}
     zone_val = str(data.get("zone", "")).strip().upper().replace("구역", "")
     if not re.fullmatch(r"[A-Z0-9]{1,5}", zone_val):
         return jsonify({"success": False, "message": "구역 코드는 영문 대문자와 숫자 1~5자로 입력해주세요."}), 400
 
+    include_row = bool(data.get("include_row", True))
+    include_rack = bool(data.get("include_rack", True))
+    include_floor = bool(data.get("include_floor", True))
+    include_box = bool(data.get("include_box", True))
+
     conn = database.get_connection()
-    if conn.execute("SELECT 1 FROM locations WHERE code LIKE ? LIMIT 1", (f"{zone_val}-%",)).fetchone():
-        conn.close()
-        return jsonify({"success": False, "message": f"{zone_val}구역은 이미 있습니다."}), 409
-    # 기존 4자리 코드에서 열(1000)과 렉(100)을 함께 읽어 코드 체계를 유지합니다.
+    # 기존 장소에서 사용하는 열/렉 번호를 새 구역에 적용합니다.
     existing_rows = conn.execute("SELECT code FROM locations WHERE code LIKE '%-%'").fetchall()
-    row_rack_pairs = set()
+    rows = set()
+    racks = set()
     for existing in existing_rows:
         parts = str(existing["code"]).split("-", 1)
         if len(parts) == 2 and len(parts[1]) == 4 and parts[1].isdigit():
-            row_rack_pairs.add((parts[1][0], parts[1][1]))
+            rows.add(int(parts[1][0]))
+            racks.add(int(parts[1][1]))
         elif len(parts) == 2 and len(parts[1]) == 3 and parts[1].isdigit():
-            # 3자리 레거시 코드는 기본 1열로 변환해 새 표준 코드로 생성
-            row_rack_pairs.add(("1", parts[1][0]))
-    if not row_rack_pairs:
-        row_rack_pairs = {("1", str(rack)) for rack in range(1, 6)}
+            racks.add(int(parts[1][0]))
+
+    rows = sorted(rows) if include_row and rows else [1]
+    racks = sorted(racks) if include_rack and racks else ([1, 2, 3, 4, 5] if include_rack else [1])
+    floors = list(range(1, 6)) if include_floor else [1]
+    boxes = [0, 1, 2, 3] if include_box else [1]
 
     count = 0
     with conn:
-        for row_num, rack_num in sorted(row_rack_pairs):
-            for floor_num in range(1, 6):
-                for box_num in [0, 1, 2, 3]:
-                    code = f"{zone_val}-{row_num}{rack_num}{floor_num}{box_num}"
-                    name, zone_name = database.parse_location_name(code)
-                    cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
-                                       (code, name, zone_name))
-                    count += cur.rowcount
+        for row_num in rows:
+            for rack_num in racks:
+                for floor_num in floors:
+                    for box_num in boxes:
+                        code = f"{zone_val}-{row_num}{rack_num}{floor_num}{box_num}"
+                        name, zone_name = database.parse_location_name(code)
+                        cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
+                                           (code, name, zone_name))
+                        count += cur.rowcount
     conn.close()
     return jsonify({
         "success": True,
         "count": count,
         "zone": zone_val,
-        "message": f"'{zone_val}구역'에 열/렉/층/박스 자리를 {count}개 새로 생성했습니다. (이미 있던 코드는 보존했습니다.)"
+        "message": f"{zone_val}구역 QR 장소 {count}곳을 추가했습니다. 기존 코드는 유지했습니다. (열 {len(rows)} × 렉 {len(racks)} × 층 {len(floors)} × 박스 {len(boxes)})"
     })
 
 @app.route("/api/locations/generate_floor", methods=["POST"])
