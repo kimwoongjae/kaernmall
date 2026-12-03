@@ -452,7 +452,7 @@
                     <span class="badge ${it.status === '출고완료' ? 'bg-success' : 'bg-primary'}">${it.status}</span>
                 </td>
                 <td class="small text-muted">${escapeHtml(it.worker || '-')}</td>
-                <td class="small text-muted">${it.updated_at ? it.updated_at.substring(5, 16) : '-'}</td>
+                <td class="small text-muted">${it.updated_at ? it.updated_at.substring(0, 16).replace(/-/g, '/') : '-'}</td>
                 <td>
                     <button class="btn btn-sm btn-outline-secondary py-0 me-1" onclick="openEditModal('${it.item_number}')">
                         <i class="bi bi-pencil me-1"></i>수정
