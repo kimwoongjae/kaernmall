@@ -4,7 +4,6 @@ import io
 import uuid
 import json
 import socket
-import datetime
 from functools import lru_cache
 from flask import Flask, render_template, request, jsonify, send_file, redirect, url_for
 import qrcode
@@ -302,7 +301,7 @@ def api_scan():
         # 대기 중인 상품(pending_items)이 있다면 ➡️ 장소 스캔 즉시 자동 매칭 저장!
         if pending_items and len(pending_items) > 0:
             saved_items = []
-            now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            now_str = database.local_now_str()
             # 여러 건이면 bundle_id 생성하여 묶음 추적
             bid = str(uuid.uuid4())[:8] if len(pending_items) > 1 else None
             with conn:
@@ -384,7 +383,7 @@ def api_scan():
     # 이미 지정된 장소가 있다면 ➡️ 바로 저장!
     if current_location:
         saved_items = []
-        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = database.local_now_str()
         # 여러 건이면 bundle_id 생성
         bid = str(uuid.uuid4())[:8] if len(numbers) > 1 else None
 
@@ -504,17 +503,18 @@ def api_checkout():
     data = request.json or {}
     item_num = data.get("item_number", "")
     worker = data.get("worker", "작업자")
+    now_str = database.local_now_str()
 
     conn = database.get_connection()
     with conn:
         conn.execute("""
-            UPDATE items SET status = '출고완료', worker = ?, updated_at = CURRENT_TIMESTAMP
+            UPDATE items SET status = '출고완료', worker = ?, updated_at = ?
             WHERE item_number = ?
-        """, (worker, item_num))
+        """, (worker, now_str, item_num))
         conn.execute("""
-            INSERT INTO scan_logs (item_number, action, worker)
-            VALUES (?, '출고완료', ?)
-        """, (item_num, worker))
+            INSERT INTO scan_logs (item_number, action, worker, created_at)
+            VALUES (?, '출고완료', ?, ?)
+        """, (item_num, worker, now_str))
     conn.close()
     return jsonify({"success": True, "message": f"{item_num} 출고 처리 완료"})
 
@@ -534,6 +534,7 @@ def api_inventory_checkout_list():
     if len(item_numbers) > 5000:
         return jsonify({"success": False, "message": "한 번에 최대 5,000건까지 출고할 수 있습니다."}), 400
 
+    now_str = database.local_now_str()
     conn = database.get_connection()
     found = {}
     try:
@@ -554,14 +555,14 @@ def api_inventory_checkout_list():
         with conn:
             conn.executemany(
                 """UPDATE items
-                   SET status = '출고완료', worker = '일괄 출고', updated_at = CURRENT_TIMESTAMP
+                   SET status = '출고완료', worker = '일괄 출고', updated_at = ?
                    WHERE item_number = ? AND status = '보관중'""",
-                [(number,) for number in to_ship],
+                [(now_str, number) for number in to_ship],
             )
             conn.executemany(
-                """INSERT INTO scan_logs (item_number, action, worker)
-                   VALUES (?, '일괄 출고', '일괄 출고')""",
-                [(number,) for number in to_ship],
+                """INSERT INTO scan_logs (item_number, action, worker, created_at)
+                   VALUES (?, '일괄 출고', '일괄 출고', ?)""",
+                [(number, now_str) for number in to_ship],
             )
     finally:
         conn.close()
@@ -589,15 +590,16 @@ def api_item_delete():
 
     conn = database.get_connection()
     count = 0
+    now_str = database.local_now_str()
     with conn:
         for num in item_numbers:
             num_str = str(num).strip()
             if num_str:
                 conn.execute("DELETE FROM items WHERE item_number = ?", (num_str,))
                 conn.execute("""
-                    INSERT INTO scan_logs (item_number, action, worker)
-                    VALUES (?, '관리자 삭제', ?)
-                """, (num_str, data.get("worker", "관리자")))
+                    INSERT INTO scan_logs (item_number, action, worker, created_at)
+                    VALUES (?, '관리자 삭제', ?, ?)
+                """, (num_str, data.get("worker", "관리자"), now_str))
                 count += 1
     conn.close()
     return jsonify({"success": True, "count": count, "message": f"상품 {count}건이 삭제되었습니다."})
@@ -615,7 +617,7 @@ def api_item_move():
         return jsonify({"success": False, "message": "접수번호와 이동할 장소를 모두 입력해주세요."}), 400
 
     conn = database.get_connection()
-    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = database.local_now_str()
 
     # 보관자리가 locations에 없으면 자동 등록
     loc_row = conn.execute("SELECT code FROM locations WHERE code = ?", (new_location,)).fetchone()
@@ -708,7 +710,7 @@ def api_item_update():
         return jsonify({"success": False, "message": "접수번호가 유효하지 않습니다."}), 400
 
     conn = database.get_connection()
-    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = database.local_now_str()
     try:
         with conn:
             # 보관자리가 locations에 없으면 자동 등록
@@ -756,7 +758,7 @@ def api_inventory_sync():
             loc = str(it.get("location_code", "")).strip().upper()
             status = str(it.get("status", "보관중")).strip()
             worker = str(it.get("worker", "작업자")).strip()
-            updated_at = it.get("updated_at") or datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            updated_at = it.get("updated_at") or database.local_now_str()
 
             if not num:
                 continue

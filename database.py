@@ -2,6 +2,15 @@ import sqlite3
 import os
 import re
 import datetime
+from zoneinfo import ZoneInfo
+
+
+APP_TIMEZONE = ZoneInfo("Asia/Seoul")
+
+
+def local_now_str():
+    """Return the current Korea/Japan time in the database's existing text format."""
+    return datetime.datetime.now(APP_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
 
 DB_PATH = os.environ.get(
     "WAREHOUSE_DB_PATH",

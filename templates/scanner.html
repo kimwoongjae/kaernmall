@@ -272,7 +272,7 @@
                     sub: `보관장소: <strong>[ ${currentLocation} ]</strong> | 작업자: ${currentWorker}`,
                     badge: '저장완료',
                     badgeClass: 'bg-success',
-                    time: new Date().toLocaleTimeString()
+                    time: new Date().toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false })
                 });
             } else {
                 playBeep('error');
@@ -498,7 +498,7 @@
                         sub: currentLocationName,
                         badge: '장소인식',
                         badgeClass: 'bg-primary',
-                        time: new Date().toLocaleTimeString()
+                    time: new Date().toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false })
                     });
                 } else if (data.type === 'item_pending') {
                     // 상품 먼저 스캔되어 장소 대기 상태!
@@ -511,7 +511,7 @@
                         sub: `접수번호: ${data.pending_items.join(', ')} ➡️ [선반의 장소 QR을 비추세요]`,
                         badge: '장소대기',
                         badgeClass: 'bg-warning text-dark',
-                        time: new Date().toLocaleTimeString()
+                        time: new Date().toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false })
                     });
                 } else {
                     // 저장 완료 (auto_matched_saved 또는 item_saved)
@@ -527,7 +527,7 @@
                         sub: `보관장소: <strong>[ ${savedLoc} ]</strong> | 총 ${data.count}건 | 작업자: ${currentWorker}`,
                         badge: `${data.count}건 저장완료`,
                         badgeClass: 'bg-success',
-                        time: new Date().toLocaleTimeString()
+                        time: new Date().toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false })
                     });
 
                     // 저장된 장소 정보를 녹색 카드로 표시 (어떤 모드든 먼저 보여줌)

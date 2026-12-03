@@ -529,7 +529,13 @@
         XLSX.utils.book_append_sheet(wb, ws, "재고목록");
 
         // 엑셀(.xlsx) 파일 다운로드 실행
-        const nowStr = new Date().toISOString().substring(0, 10);
+        const localDateParts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit'
+        }).formatToParts(new Date()).reduce((parts, item) => {
+            if (item.type !== 'literal') parts[item.type] = item.value;
+            return parts;
+        }, {});
+        const nowStr = `${localDateParts.year}-${localDateParts.month}-${localDateParts.day}`;
         XLSX.writeFile(wb, `카에루몰_재고목록_${nowStr}_(${selectedItems.length}건).xlsx`);
     }
 
