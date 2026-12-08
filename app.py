@@ -490,7 +490,8 @@ def api_inventory():
             wildcard = f"%{query}%"
             params.extend([wildcard, wildcard, wildcard])
 
-    sql += " ORDER BY bundle_id ASC, updated_at DESC LIMIT 1000"
+    # 최신 입고/수정/출고 시각 순으로 보여줍니다. 묶음번호가 정렬을 앞서지 않게 합니다.
+    sql += " ORDER BY updated_at DESC, item_number DESC LIMIT 1000"
 
     rows = conn.execute(sql, params).fetchall()
     conn.close()

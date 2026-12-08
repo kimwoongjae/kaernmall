@@ -241,6 +241,10 @@
         }
     }
 
+    function sortByLatestSaved(items) {
+        return [...items].sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+    }
+
     function saveLocalBackup(items) {
         if (!items || !Array.isArray(items)) return;
         try {
@@ -385,7 +389,7 @@
         fetch(url)
             .then(res => res.json())
             .then(data => {
-                let items = data.items || [];
+                let items = sortByLatestSaved(data.items || []);
                 currentInventoryData = items;
                 document.getElementById('totalCountBadge').innerText = `${items.length}건`;
 
@@ -396,9 +400,9 @@
                     // 서버 DB가 비어있는 경우 브라우저 로컬 저장소에서 데이터 자동 복원 및 즉시 표시
                     const localBackup = getLocalBackup();
                     if (localBackup.length > 0) {
-                        const localItems = status === '전체'
+                        const localItems = sortByLatestSaved(status === '전체'
                             ? localBackup
-                            : localBackup.filter(it => it.status === status);
+                            : localBackup.filter(it => it.status === status));
                         currentInventoryData = localItems;
                         document.getElementById('totalCountBadge').innerText = `${localItems.length}건 (로컬보관)`;
                         if (localItems.length > 0) renderTableRows(localItems);
@@ -419,9 +423,9 @@
                 // 통신 오류 발생 시에도 로컬 보관 데이터로 즉시 보여줌
                 const localBackup = getLocalBackup();
                 if (localBackup.length > 0) {
-                    const localItems = status === '전체'
+                    const localItems = sortByLatestSaved(status === '전체'
                         ? localBackup
-                        : localBackup.filter(it => it.status === status);
+                        : localBackup.filter(it => it.status === status));
                     currentInventoryData = localItems;
                     document.getElementById('totalCountBadge').innerText = `${localItems.length}건 (오프라인)`;
                     if (localItems.length > 0) renderTableRows(localItems);
