@@ -245,6 +245,13 @@
         return [...items].sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
     }
 
+    function bundleColorForPerson(name) {
+        const text = String(name || '고객');
+        let hash = 7;
+        for (const char of text) hash = (hash * 31 + char.codePointAt(0)) % 360;
+        return `hsl(${hash} 68% 40%)`;
+    }
+
     function saveLocalBackup(items) {
         if (!items || !Array.isArray(items)) return;
         try {
@@ -439,7 +446,8 @@
     function renderTableRows(items) {
         const tbody = document.getElementById('inventoryTableBody');
         tbody.innerHTML = items.map(it => {
-            const bundleBadge = it.bundle_id ? `<span class="badge bg-info text-dark ms-1" title="묶음:${it.bundle_id}">📦</span>` : '';
+            const bundleColor = bundleColorForPerson(it.customer_name);
+            const bundleBadge = it.bundle_id ? `<span class="badge ms-1" style="background-color:${bundleColor};color:#fff" title="${escapeHtml(it.customer_name || '고객')} 묶음 · ${escapeHtml(it.bundle_id)}">📦</span>` : '';
             return `
             <tr id="row-${it.item_number}">
                 <td>
