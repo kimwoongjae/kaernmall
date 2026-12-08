@@ -69,7 +69,7 @@
         </div>
     </div>
     <div class="small text-muted mt-1" id="modeDescText" style="font-size: 0.82rem;">
-        💡 <strong>[건별 1:1 매칭]:</strong> [상품 QR ➡️ 장소 QR] 스캔 시 입고 완료 후 장소가 <strong>즉시 자동 리셋</strong>되어 다음 상품 스캔 시 절대 꼬이지 않습니다.
+        💡 <strong>[건별 1:1 매칭]:</strong> 상품 QR과 장소 QR을 순서 상관없이 스캔하면 한 건 저장 후 장소가 자동 초기화됩니다.
     </div>
 </div>
 
@@ -214,13 +214,13 @@
         if (mode === 'auto_reset') {
             autoBtn.className = 'btn btn-primary active scan-mode-btn';
             keepBtn.className = 'btn btn-outline-secondary scan-mode-btn';
-            descText.innerHTML = '💡 <strong>[건별 1:1 매칭]:</strong> [상품 QR ➡️ 장소 QR] 스캔 시 입고 완료 후 장소가 <strong>즉시 자동 리셋</strong>되어 다음 상품 스캔 시 절대 꼬이지 않습니다.';
+            descText.innerHTML = '💡 <strong>[건별 1:1 매칭]:</strong> 상품 QR과 장소 QR을 순서 상관없이 스캔하면 한 건 저장 후 장소가 자동 초기화됩니다.';
             document.getElementById('activeLocModeHint').innerText = '상품 매칭 즉시 자동 리셋됨';
             document.getElementById('quickTextInput').style.display = 'none';
         } else {
             autoBtn.className = 'btn btn-outline-secondary scan-mode-btn';
             keepBtn.className = 'btn btn-success active scan-mode-btn';
-            descText.innerHTML = '📌 <strong>[동일 장소 연속입고]:</strong> 선반 장소를 고정해두고 여러 상품을 연달아 스캔하거나 <strong>접수번호를 직접 입력</strong>할 때 사용합니다. (장소 유지)';
+            descText.innerHTML = '📌 <strong>[동일 장소 연속입고]:</strong> 장소 QR을 먼저 스캔한 뒤 상품 QR을 하나씩 스캔하세요. 매 상품은 선택한 장소로 저장되고, 장소 QR을 다시 스캔해도 같은 장소를 계속 사용할 수 있습니다.';
             document.getElementById('activeLocModeHint').innerText = '연속 입고 모드 (장소 유지됨)';
             document.getElementById('quickTextInput').style.display = 'block';
         }
@@ -413,8 +413,17 @@
         readerEl.style.display = 'block';
 
         html5QrCode = new Html5Qrcode("reader");
-        // 스마트폰에서 너무 크지 않고 딱 적당하게 스캔 가능한 뷰파인더 규격
-        const config = { fps: 15, qrbox: { width: 180, height: 180 }, aspectRatio: 1.333333 };
+        // 라벨 QR이 작거나 데이터가 많아 촘촘한 경우를 위해 전체 카메라 프레임에서 인식합니다.
+        // 고정 180×180 크롭은 QR이 프레임에서 조금만 벗어나도 디코딩을 놓칠 수 있습니다.
+        const config = {
+            fps: 12,
+            aspectRatio: 1.333333,
+            videoConstraints: {
+                facingMode: { ideal: 'environment' },
+                width: { ideal: 1920 },
+                height: { ideal: 1080 }
+            }
+        };
 
         html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess)
             .then(() => {
