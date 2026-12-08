@@ -311,7 +311,10 @@ def api_scan():
                     if existing:
                         conn.execute("""
                             UPDATE items
-                            SET customer_name = ?, location_code = ?, status = '보관중', worker = ?, bundle_id = COALESCE(?, bundle_id), updated_at = ?
+                            SET customer_name = ?, location_code = ?,
+                                status = CASE WHEN status = '출고완료' THEN status ELSE '보관중' END,
+                                worker = ?, bundle_id = COALESCE(?, bundle_id),
+                                updated_at = CASE WHEN status = '출고완료' THEN updated_at ELSE ? END
                             WHERE item_number = ?
                         """, (pending_customer, loc_code, worker, bid, now_str, num_str))
                         action_text = f"자리이동 ({existing['location_code']} ➡️ {loc_code})"
@@ -393,7 +396,10 @@ def api_scan():
                 if existing:
                     conn.execute("""
                         UPDATE items
-                        SET customer_name = ?, location_code = ?, status = '보관중', worker = ?, bundle_id = COALESCE(?, bundle_id), updated_at = ?
+                        SET customer_name = ?, location_code = ?,
+                            status = CASE WHEN status = '출고완료' THEN status ELSE '보관중' END,
+                            worker = ?, bundle_id = COALESCE(?, bundle_id),
+                            updated_at = CASE WHEN status = '출고완료' THEN updated_at ELSE ? END
                         WHERE item_number = ?
                     """, (customer_name, current_location, worker, bid, now_str, num))
                     action_text = f"자리이동 ({existing['location_code']} ➡️ {current_location})"
@@ -644,7 +650,10 @@ def api_item_move():
         with conn:
             for row in bundle_rows:
                 conn.execute("""
-                    UPDATE items SET location_code = ?, worker = ?, updated_at = ? WHERE item_number = ?
+                    UPDATE items
+                    SET location_code = ?, worker = ?,
+                        updated_at = CASE WHEN status = '출고완료' THEN updated_at ELSE ? END
+                    WHERE item_number = ?
                 """, (new_location, worker, now_str, row["item_number"]))
                 conn.execute("""
                     INSERT INTO scan_logs (item_number, location_code, action, worker, created_at)
@@ -655,7 +664,10 @@ def api_item_move():
         # 단일 이동
         with conn:
             conn.execute("""
-                UPDATE items SET location_code = ?, worker = ?, updated_at = ? WHERE item_number = ?
+                UPDATE items
+                SET location_code = ?, worker = ?,
+                    updated_at = CASE WHEN status = '출고완료' THEN updated_at ELSE ? END
+                WHERE item_number = ?
             """, (new_location, worker, now_str, item_number))
             conn.execute("""
                 INSERT INTO scan_logs (item_number, location_code, action, worker, created_at)
