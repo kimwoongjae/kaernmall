@@ -8,8 +8,7 @@
 <style>
     #reader {
         width: 100%;
-        max-width: 320px;
-        max-height: 240px;
+        max-width: 640px;
         margin: 0 auto;
         border-radius: 14px;
         overflow: hidden;
@@ -17,9 +16,12 @@
         background: #000;
     }
     #reader video {
+        display: block;
+        width: 100% !important;
+        height: auto !important;
         border-radius: 12px;
-        max-height: 235px !important;
-        object-fit: cover;
+        max-height: none !important;
+        object-fit: contain;
     }
     .scan-mode-btn.active {
         font-weight: bold;
@@ -405,16 +407,18 @@
         const readerEl = document.getElementById('reader');
         readerEl.style.display = 'block';
 
-        html5QrCode = new Html5Qrcode("reader");
+        html5QrCode = new Html5Qrcode("reader", {
+            formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE]
+        });
         // 라벨 QR이 작거나 데이터가 많아 촘촘한 경우를 위해 전체 카메라 프레임에서 인식합니다.
         // 고정 180×180 크롭은 QR이 프레임에서 조금만 벗어나도 디코딩을 놓칠 수 있습니다.
         const config = {
-            fps: 12,
+            fps: 10,
             aspectRatio: 1.333333,
             videoConstraints: {
                 facingMode: { ideal: 'environment' },
-                width: { ideal: 1920 },
-                height: { ideal: 1080 }
+                width: { ideal: 1280 },
+                height: { ideal: 720 }
             }
         };
 
