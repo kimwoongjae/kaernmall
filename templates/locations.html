@@ -129,25 +129,25 @@
 
     <div class="card p-3 mb-3 shadow-sm border-start border-warning border-4">
         <h5 class="mb-2 fw-bold text-warning-emphasis"><i class="bi bi-boxes me-1"></i>S / SS 박스 전용 관리</h5>
-        <div class="small text-muted mb-2">S1-1처럼 박스 구분 번호와 박스 번호를 따로 관리합니다. 예: S1-1, S1-2, S2-1, S2-2</div>
+        <div class="small text-muted mb-2">S/SS 박스는 두 번호를 따로 관리합니다. 번호 순서: S1-1, S2-1, S1-2, S2-2 (SS도 같은 방식)</div>
         <div class="row g-2 align-items-end">
             <div class="col-4 col-md-2">
                 <label class="form-label small fw-bold" for="boxOnlyZone">전용 열</label>
                 <select class="form-select" id="boxOnlyZone"><option value="S">S</option><option value="SS">SS</option></select>
             </div>
             <div class="col-4 col-md-2">
-                <label class="form-label small fw-bold" for="boxOnlyGroup">박스 구분</label>
+                <label class="form-label small fw-bold" for="boxOnlyGroup">첫 번호</label>
                 <input class="form-control" type="number" id="boxOnlyGroup" min="1" max="999" value="1">
             </div>
             <div class="col-4 col-md-2">
-                <label class="form-label small fw-bold" for="boxOnlyNumber">박스 번호 / 개수</label>
+                <label class="form-label small fw-bold" for="boxOnlyNumber">두 번째 번호</label>
                 <input class="form-control" type="number" id="boxOnlyNumber" min="1" max="999" value="1">
             </div>
             <div class="col-12 col-md d-flex flex-wrap gap-2">
                 <button class="btn btn-primary" type="button" onclick="manageBoxOnlyLocation('add')">선택 자리 추가</button>
-                <button class="btn btn-success" type="button" onclick="manageBoxOnlyLocation('generate_group')">그룹에 1~번호 일괄 추가</button>
+                <button class="btn btn-success" type="button" onclick="manageBoxOnlyLocation('generate_grid')">두 번호 조합 생성 (1~각 번호)</button>
                 <button class="btn btn-outline-danger" type="button" onclick="manageBoxOnlyLocation('delete_box')">선택 자리 삭제</button>
-                <button class="btn btn-danger" type="button" onclick="manageBoxOnlyLocation('delete_group')">그룹 전체 삭제</button>
+                <button class="btn btn-danger" type="button" onclick="manageBoxOnlyLocation('delete_group')">첫 번호 전체 삭제</button>
             </div>
         </div>
     </div>
@@ -1319,12 +1319,17 @@
         const zone = document.getElementById('boxOnlyZone').value;
         const group = document.getElementById('boxOnlyGroup').value.trim();
         const box = document.getElementById('boxOnlyNumber').value.trim();
-        const actionLabel = { add: '자리를 추가', generate_group: '그룹 박스를 추가', delete_box: '자리를 삭제', delete_group: '그룹 전체를 삭제' }[action];
-        if (!group || ((action === 'add' || action === 'delete_box' || action === 'generate_group') && !box)) {
-            alert('박스 구분 번호와 필요한 박스 번호를 입력해주세요.');
+        const actionLabel = { add: '자리를 추가', generate_grid: '번호 조합을 생성', delete_box: '자리를 삭제', delete_group: '첫 번호 전체를 삭제' }[action];
+        if (!group || ((action === 'add' || action === 'delete_box' || action === 'generate_grid') && !box)) {
+            alert('첫 번호와 필요한 두 번째 번호를 입력해주세요.');
             return;
         }
-        if (!confirm(`${zone}${group} ${actionLabel}할까요?`)) return;
+        const confirmText = action === 'generate_grid'
+            ? `${zone}1~${group}-1~${box} 번호 조합을 생성할까요?`
+            : action === 'delete_group'
+                ? `${zone}${group}- 전체를 삭제할까요?`
+                : `${zone}${group}-${box} ${actionLabel}할까요?`;
+        if (!confirm(confirmText)) return;
         try {
             const response = await fetch('/api/locations/box_only', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },

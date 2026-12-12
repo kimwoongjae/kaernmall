@@ -67,6 +67,19 @@ def get_location_zones(conn):
     )
     return zones
 
+
+def sort_location_rows(rows):
+    """정렬 시 S/SS 전용 코드는 두 번째 숫자, 첫 번째 숫자 순으로 둡니다."""
+    def sort_key(loc):
+        code = str(loc["code"]).strip().upper()
+        match = re.fullmatch(r"(SS|S)(\d+)-(\d+)", code)
+        if match:
+            aisle, first_number, second_number = match.groups()
+            return (aisle, 1, int(second_number), int(first_number), code)
+        zone = database.location_zone_code(code)
+        return (zone, 0, 0, 0, code)
+    return sorted(rows, key=sort_key)
+
 def get_local_ip():
     """창고 공유기(LAN/Wi-Fi) 내 현재 PC의 IP 주소 자동 조회"""
     try:
@@ -89,21 +102,21 @@ def index():
 def scanner():
     local_ip = get_local_ip()
     conn = database.get_connection()
-    locations = conn.execute("SELECT code, name, zone FROM locations ORDER BY code ASC").fetchall()
+    locations = sort_location_rows(conn.execute("SELECT code, name, zone FROM locations").fetchall())
     conn.close()
     return render_template("scanner.html", local_ip=local_ip, locations=locations)
 
 @app.route("/inventory")
 def inventory():
     conn = database.get_connection()
-    locations = conn.execute("SELECT code, name FROM locations ORDER BY code ASC").fetchall()
+    locations = sort_location_rows(conn.execute("SELECT code, name FROM locations").fetchall())
     conn.close()
     return render_template("inventory.html", locations=locations)
 
 @app.route("/locations")
 def locations():
     conn = database.get_connection()
-    loc_list = conn.execute("SELECT code, name, zone FROM locations ORDER BY code ASC").fetchall()
+    loc_list = sort_location_rows(conn.execute("SELECT code, name, zone FROM locations").fetchall())
     dimension_settings = get_location_dimension_settings(conn)
     zones = get_location_zones(conn)
     standard_zones = [zone for zone in zones if zone not in {"S", "SS"}]
@@ -898,11 +911,14 @@ def api_locations_box_only():
         codes = [code]
         if action == "delete_box":
             conn = database.get_connection()
-    elif action in {"generate_group", "delete_group"}:
-        if action == "generate_group":
+    elif action in {"generate_grid", "delete_group"}:
+        if action == "generate_grid":
             if not box.isdigit() or not 1 <= int(box) <= 999:
-                return jsonify({"success": False, "message": "박스 개수는 1~999 사이 숫자로 입력해주세요."}), 400
-            codes = [f"{aisle}{group}-{number}" for number in range(1, int(box) + 1)]
+                return jsonify({"success": False, "message": "두 번째 번호 범위는 1~999 사이 숫자로 입력해주세요."}), 400
+            # 코드 순서를 S1-1, S2-1, S1-2, S2-2 형태로 생성합니다.
+            codes = [f"{aisle}{first_number}-{second_number}"
+                     for second_number in range(1, int(box) + 1)
+                     for first_number in range(1, int(group) + 1)]
             conn = database.get_connection()
             count = 0
             with conn:
@@ -911,7 +927,7 @@ def api_locations_box_only():
                     cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)", (code, name, zone_name))
                     count += cur.rowcount
             conn.close()
-            return jsonify({"success": True, "count": count, "message": f"{aisle}{group} 박스 구분에 {count}개 자리를 생성했습니다."})
+            return jsonify({"success": True, "count": count, "message": f"{aisle} 박스 위치 {count}개를 {aisle}1-1, {aisle}2-1 순서로 생성했습니다."})
         conn = database.get_connection()
         codes = [row["code"] for row in conn.execute("SELECT code FROM locations").fetchall()
                  if re.fullmatch(rf"{re.escape(aisle)}{re.escape(group)}-\d+", row["code"])]
