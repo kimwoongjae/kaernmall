@@ -569,22 +569,36 @@
 
     function executeDelete(itemNumbers) {
         const worker = localStorage.getItem('km_worker') || '관리자';
+        const deleteButton = document.getElementById('btnBatchDelete');
+        if (deleteButton) deleteButton.disabled = true;
 
         fetch('/api/item/delete', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ item_numbers: itemNumbers, worker: worker })
         })
-        .then(res => res.json())
+        .then(async res => {
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+            return data;
+        })
         .then(data => {
             if (data.success) {
-                removeFromLocalBackup(itemNumbers);
+                removeFromLocalBackup(data.deleted_items || []);
+                if (data.not_found && data.not_found.length) {
+                    alert(`DB에서 실제 삭제된 항목: ${data.count}건\n이미 DB에 없던 항목: ${data.not_found.length}건`);
+                } else {
+                    alert(`상품 ${data.count}건을 삭제했습니다.`);
+                }
                 fetchInventoryData();
             } else {
                 alert("삭제 오류: " + data.message);
             }
         })
-        .catch(err => alert("삭제 통신 실패: " + err));
+        .catch(err => alert("삭제 통신 실패: " + (err.message || err)))
+        .finally(() => {
+            if (deleteButton) deleteButton.disabled = false;
+        });
     }
 
     // 4. 정보 수정 모달 및 업데이트 기능

@@ -359,6 +359,7 @@ def api_scan():
                         """, (pending_customer, loc_code, worker, bid, now_str, num_str))
                         action_text = f"자리이동 ({existing['location_code']} ➡️ {loc_code})"
                     else:
+                        conn.execute("DELETE FROM deleted_items WHERE item_number = ?", (num_str,))
                         conn.execute("""
                             INSERT INTO items (item_number, customer_name, location_code, status, worker, bundle_id, created_at, updated_at)
                             VALUES (?, ?, ?, '보관중', ?, ?, ?, ?)
@@ -444,6 +445,7 @@ def api_scan():
                     """, (customer_name, current_location, worker, bid, now_str, num))
                     action_text = f"자리이동 ({existing['location_code']} ➡️ {current_location})"
                 else:
+                    conn.execute("DELETE FROM deleted_items WHERE item_number = ?", (num,))
                     conn.execute("""
                         INSERT INTO items (item_number, customer_name, location_code, status, worker, bundle_id, created_at, updated_at)
                         VALUES (?, ?, ?, '보관중', ?, ?, ?, ?)
@@ -537,7 +539,7 @@ def api_inventory():
             params.extend([wildcard, wildcard, wildcard])
 
     # 최신 입고/수정/출고 시각 순으로 보여줍니다. 묶음번호가 정렬을 앞서지 않게 합니다.
-    sql += " ORDER BY updated_at DESC, item_number DESC LIMIT 1000"
+    sql += " ORDER BY updated_at DESC, item_number DESC"
 
     rows = conn.execute(sql, params).fetchall()
     conn.close()
@@ -635,21 +637,44 @@ def api_item_delete():
     if not item_numbers:
         return jsonify({"success": False, "message": "삭제할 상품 번호가 전달되지 않았습니다."}), 400
 
+    if not isinstance(item_numbers, list):
+        return jsonify({"success": False, "message": "삭제할 상품 번호 목록 형식이 올바르지 않습니다."}), 400
+
+    normalized_numbers = list(dict.fromkeys(str(num).strip() for num in item_numbers if str(num).strip()))
+    if not normalized_numbers:
+        return jsonify({"success": False, "message": "삭제할 상품 번호가 비어 있습니다."}), 400
+    if len(normalized_numbers) > 5000:
+        return jsonify({"success": False, "message": "한 번에 최대 5,000건까지 삭제할 수 있습니다."}), 400
+
     conn = database.get_connection()
-    count = 0
+    deleted_numbers = []
+    not_found_numbers = []
     now_str = database.local_now_str()
-    with conn:
-        for num in item_numbers:
-            num_str = str(num).strip()
-            if num_str:
-                conn.execute("DELETE FROM items WHERE item_number = ?", (num_str,))
-                conn.execute("""
-                    INSERT INTO scan_logs (item_number, action, worker, created_at)
-                    VALUES (?, '관리자 삭제', ?, ?)
-                """, (num_str, data.get("worker", "관리자"), now_str))
-                count += 1
-    conn.close()
-    return jsonify({"success": True, "count": count, "message": f"상품 {count}건이 삭제되었습니다."})
+    try:
+        with conn:
+            for num_str in normalized_numbers:
+                cur = conn.execute("DELETE FROM items WHERE item_number = ?", (num_str,))
+                if cur.rowcount:
+                    deleted_numbers.append(num_str)
+                    conn.execute(
+                        "INSERT INTO deleted_items (item_number, deleted_at, deleted_by) VALUES (?, ?, ?) "
+                        "ON CONFLICT(item_number) DO UPDATE SET deleted_at = excluded.deleted_at, deleted_by = excluded.deleted_by",
+                        (num_str, now_str, str(data.get("worker", "관리자")),),
+                    )
+                else:
+                    not_found_numbers.append(num_str)
+                if cur.rowcount:
+                    conn.execute("""
+                        INSERT INTO scan_logs (item_number, action, worker, created_at)
+                        VALUES (?, '관리자 삭제', ?, ?)
+                    """, (num_str, data.get("worker", "관리자"), now_str))
+    except Exception as exc:
+        return jsonify({"success": False, "message": f"삭제 저장 중 오류가 발생했습니다: {exc}"}), 500
+    finally:
+        conn.close()
+    return jsonify({"success": True, "count": len(deleted_numbers), "deleted_items": deleted_numbers,
+                    "not_found": not_found_numbers,
+                    "message": f"상품 {len(deleted_numbers)}건이 삭제되었습니다."})
 
 @app.route("/api/item/move", methods=["POST"])
 def api_item_move():
@@ -703,6 +728,7 @@ def api_item_move():
     else:
         # 단일 이동
         with conn:
+            conn.execute("DELETE FROM deleted_items WHERE item_number = ?", (new_number,))
             conn.execute("""
                 UPDATE items
                 SET location_code = ?, worker = ?,
@@ -774,6 +800,7 @@ def api_item_update():
                     conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)",
                                  (location_code, loc_name, loc_zone))
 
+            conn.execute("DELETE FROM deleted_items WHERE item_number = ?", (new_number,))
             conn.execute("""
                 UPDATE items
                 SET item_number = ?, customer_name = ?, location_code = ?, status = ?, worker = ?, updated_at = ?
@@ -804,6 +831,7 @@ def api_inventory_sync():
 
     conn = database.get_connection()
     synced_count = 0
+    skipped_deleted_count = 0
     with conn:
         for it in items:
             num = str(it.get("item_number", "")).strip()
@@ -825,6 +853,10 @@ def api_inventory_sync():
 
             existing = conn.execute("SELECT item_number FROM items WHERE item_number = ?", (num,)).fetchone()
             if not existing:
+                tombstone = conn.execute("SELECT 1 FROM deleted_items WHERE item_number = ?", (num,)).fetchone()
+                if tombstone:
+                    skipped_deleted_count += 1
+                    continue
                 conn.execute("""
                     INSERT INTO items (item_number, customer_name, location_code, status, worker, created_at, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -832,7 +864,8 @@ def api_inventory_sync():
                 synced_count += 1
 
     conn.close()
-    return jsonify({"success": True, "synced_count": synced_count, "message": f"{synced_count}건 데이터 영구 복원 동기화 완료"})
+    return jsonify({"success": True, "synced_count": synced_count, "skipped_deleted_count": skipped_deleted_count,
+                    "message": f"{synced_count}건 복원, 삭제 기록과 겹친 {skipped_deleted_count}건은 복원하지 않았습니다."})
 
 
 @app.route("/api/locations/add", methods=["POST"])
