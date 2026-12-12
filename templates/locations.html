@@ -90,16 +90,16 @@
         </div>
         <div class="row g-2 small text-muted">
             <div class="col-6 col-md-3">
-                <strong class="text-dark">구역 (Zone):</strong> A, B, C... 구역
+                <strong class="text-dark">열:</strong> A열, B열, C열...
             </div>
             <div class="col-6 col-md-3">
-                <strong class="text-dark">100번대:</strong> 렉 순번 (1번~9번 렉)
+                <strong class="text-dark">첫 번째 숫자:</strong> 단스 순번
             </div>
             <div class="col-6 col-md-3">
-                <strong class="text-dark">10번대:</strong> 층수 (1층 ~ 9층)
+                <strong class="text-dark">두 번째 숫자:</strong> 층수
             </div>
             <div class="col-12 text-muted mt-1">
-                <strong class="text-dark">1번대:</strong> 층 내 박스 (0~9번) | <span class="text-primary fw-bold">예: A-230 ➡️ A구역 2번 렉 3층 0번 박스</span>
+                <strong class="text-dark">세 번째 숫자:</strong> 박스 번호 | <span class="text-primary fw-bold">예: A-1-1-1 ➡️ A열 1번 단스 1층 1번 박스</span>
             </div>
         </div>
     </div>
@@ -107,22 +107,22 @@
     <div class="card p-3 mb-3 shadow-sm border-start border-success border-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
             <div>
-                <h5 class="mb-1 fw-bold text-success"><i class="bi bi-diagram-3-fill me-1"></i>구역 설정</h5>
-                <div class="small text-muted">A, B, C처럼 구역을 추가하거나 삭제합니다. 삭제는 해당 구역에 재고가 없을 때 가능합니다.</div>
+                <h5 class="mb-1 fw-bold text-success"><i class="bi bi-diagram-3-fill me-1"></i>열 설정</h5>
+                <div class="small text-muted">A열, B열, C열처럼 보관 열을 추가하거나 삭제합니다. 삭제는 해당 열에 재고가 없을 때 가능합니다.</div>
             </div>
             <div class="input-group" style="max-width: 320px">
-                <input type="text" id="zoneManageCode" class="form-control text-uppercase fw-bold" maxlength="5" placeholder="구역 코드 (예: A, C)">
-                <button class="btn btn-success" type="button" onclick="addWarehouseZoneFromManager()"><i class="bi bi-plus-lg me-1"></i>구역 추가</button>
+                <input type="text" id="zoneManageCode" class="form-control text-uppercase fw-bold" maxlength="5" placeholder="열 기호 (예: A, C)">
+                <button class="btn btn-success" type="button" onclick="addWarehouseZoneFromManager()"><i class="bi bi-plus-lg me-1"></i>열 추가</button>
             </div>
         </div>
         <div class="d-flex flex-wrap gap-2" id="zoneManagerList">
             {% for z in zones %}
             <span class="badge bg-light text-dark border fs-6 d-inline-flex align-items-center gap-2 px-2 py-2">
-                {{ z }}구역
-                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" title="{{ z }}구역 삭제" onclick="deleteWarehouseZone('{{ z }}')"><i class="bi bi-trash3"></i></button>
+                {{ z }}열
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" title="{{ z }}열 삭제" onclick="deleteWarehouseZone('{{ z }}')"><i class="bi bi-trash3"></i></button>
             </span>
             {% else %}
-            <span class="small text-muted">등록된 구역이 없습니다. 위 입력창에서 추가하세요.</span>
+            <span class="small text-muted">등록된 열이 없습니다. 위 입력창에서 추가하세요.</span>
             {% endfor %}
         </div>
     </div>
@@ -132,23 +132,23 @@
         <div class="small text-muted mb-2">각 구분에서 버튼을 여러 개 눌러 함께 선택할 수 있습니다. 선택한 구분끼리는 모두 적용되며, 같은 구분 안에서는 하나라도 맞으면 표시됩니다. ‘전체’ 버튼은 해당 구분 선택을 해제합니다.</div>
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
             <div class="d-flex flex-wrap align-items-center gap-1" id="dynamicFilterRow">
-                <span class="small fw-bold text-secondary me-1">구역:</span>
+                <span class="small fw-bold text-secondary me-1">열:</span>
                 <button class="btn btn-sm btn-outline-primary btn-filter active" data-filter-value="" onclick="toggleLocationFilter('zone', '', this)">전체</button>
                 {% for z in zones %}
-                <button class="btn btn-sm btn-outline-primary btn-filter" data-filter-value="{{ z }}" onclick="toggleLocationFilter('zone', '{{ z }}', this)">{{ z }}구역</button>
+                <button class="btn btn-sm btn-outline-primary btn-filter" data-filter-value="{{ z }}" onclick="toggleLocationFilter('zone', '{{ z }}', this)">{{ z }}열</button>
                 {% endfor %}
 
-                <span class="small fw-bold text-secondary ms-2 me-1">렉(100):</span>
-                <button class="btn btn-sm btn-outline-secondary btn-rack-filter active" data-filter-value="" onclick="toggleLocationFilter('rack', '', this)">전체렉</button>
+                <span class="small fw-bold text-secondary ms-2 me-1">단스:</span>
+                <button class="btn btn-sm btn-outline-secondary btn-rack-filter active" data-filter-value="" onclick="toggleLocationFilter('rack', '', this)">전체 단스</button>
                 {% for r in racks %}
-                <button class="btn btn-sm btn-outline-secondary btn-rack-filter" data-filter-value="{{ r }}" onclick="toggleLocationFilter('rack', '{{ r }}', this)">{{ r }}번렉 ({{ r }}00)</button>
+                <button class="btn btn-sm btn-outline-secondary btn-rack-filter" data-filter-value="{{ r }}" onclick="toggleLocationFilter('rack', '{{ r }}', this)">{{ r }}번 단스</button>
                 {% endfor %}
                 <span class="small fw-bold text-secondary ms-2 me-1">층(10):</span>
                 <button class="btn btn-sm btn-outline-success btn-floor-filter active" data-filter-value="" onclick="toggleLocationFilter('floor', '', this)">전체층</button>
                 {% for fl in floors %}
                 <button class="btn btn-sm btn-outline-success btn-floor-filter" data-filter-value="{{ fl }}" onclick="toggleLocationFilter('floor', '{{ fl }}', this)">{{ fl }}층</button>
                 {% endfor %}
-                <span class="small fw-bold text-secondary ms-2 me-1">박스(1):</span>
+                <span class="small fw-bold text-secondary ms-2 me-1">박스:</span>
                 <button class="btn btn-sm btn-outline-dark btn-box-filter active" data-filter-value="" onclick="toggleLocationFilter('box', '', this)">전체박스</button>
                 {% for bx in boxes %}
                 <button class="btn btn-sm btn-outline-dark btn-box-filter" data-filter-value="{{ bx }}" onclick="toggleLocationFilter('box', '{{ bx }}', this)">{{ bx }}번</button>
@@ -169,7 +169,7 @@
         </div>
         <div class="input-group input-group-sm">
             <span class="input-group-text"><i class="bi bi-search"></i></span>
-            <input type="text" id="locSearchInput" class="form-control" placeholder="장소 코드 직접 검색 (예: A-111, B-320, C-612)..." oninput="applyFilters()">
+            <input type="text" id="locSearchInput" class="form-control" placeholder="장소 코드 직접 검색 (예: A-1-1-1, B-3-2-0)..." oninput="applyFilters()">
             <span class="input-group-text text-muted" id="displayCountBadge">표시: {{ locations|length }}곳</span>
         </div>
     </div>
@@ -178,10 +178,15 @@
     <div class="row g-2 mb-4" id="locCardsContainer">
         {% for loc in locations %}
         {% set loc_zone = loc.code.split('-')[0] if '-' in loc.code else loc.zone %}
-        {% set loc_num = loc.code.split('-')[1] if '-' in loc.code and loc.code.split('-')[1]|length > 0 else '' %}
-        {% set loc_rack = loc_num[1] if loc_num|length == 4 else (loc_num[0] if loc_num|length == 3 else '') %}
-        {% set loc_floor = loc_num[2] if loc_num|length == 4 else (loc_num[1] if loc_num|length == 3 else '') %}
-        {% set loc_box = loc_num[3] if loc_num|length == 4 else (loc_num[2] if loc_num|length == 3 else '') %}
+        {% set loc_parts = loc.code.split('-') %}
+        {% if loc_parts|length == 4 %}
+            {% set loc_rack = loc_parts[1] %}{% set loc_floor = loc_parts[2] %}{% set loc_box = loc_parts[3] %}
+        {% else %}
+            {% set loc_num = loc_parts[1] if loc_parts|length > 1 else '' %}
+            {% set loc_rack = loc_num[-3] if loc_num|length >= 3 else '' %}
+            {% set loc_floor = loc_num[-2] if loc_num|length >= 3 else '' %}
+            {% set loc_box = loc_num[-1] if loc_num|length >= 3 else '' %}
+        {% endif %}
         <div class="col-6 col-md-4 col-lg-3 loc-card-item" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-rack="{{ loc_rack }}" data-floor="{{ loc_floor }}" data-box="{{ loc_box }}">
             <div class="card p-2 shadow-sm h-100 position-relative border">
                 <div class="d-flex justify-content-between align-items-center mb-1">
@@ -216,40 +221,40 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header bg-primary text-white">
-                <h5 class="modal-title fw-bold"><i class="bi bi-plus-circle me-1"></i> 보관 장소 추가 & 렉/구역 관리</h5>
+                <h5 class="modal-title fw-bold"><i class="bi bi-plus-circle me-1"></i> 보관 장소 추가 & 단스/열 관리</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
                 <div class="alert alert-secondary py-2 mb-3">
-                    <div class="fw-bold mb-1">자리 번호대 사용 설정</div>
+                    <div class="fw-bold mb-1">자리 구성 설정</div>
                     <div class="d-flex flex-wrap gap-3">
-                        <div class="form-check"><input class="form-check-input dimension-setting" type="checkbox" id="dimensionUseRack" data-dimension="rack" {% if dimension_settings.rack %}checked{% endif %}><label class="form-check-label" for="dimensionUseRack">100번대 렉 사용</label></div>
-                        <div class="form-check"><input class="form-check-input dimension-setting" type="checkbox" id="dimensionUseFloor" data-dimension="floor" {% if dimension_settings.floor %}checked{% endif %}><label class="form-check-label" for="dimensionUseFloor">10번대 층 사용</label></div>
-                        <div class="form-check"><input class="form-check-input dimension-setting" type="checkbox" id="dimensionUseBox" data-dimension="box" {% if dimension_settings.box %}checked{% endif %}><label class="form-check-label" for="dimensionUseBox">1번대 박스 사용</label></div>
+                        <div class="form-check"><input class="form-check-input dimension-setting" type="checkbox" id="dimensionUseRack" data-dimension="rack" {% if dimension_settings.rack %}checked{% endif %}><label class="form-check-label" for="dimensionUseRack">단스 번호 사용</label></div>
+                        <div class="form-check"><input class="form-check-input dimension-setting" type="checkbox" id="dimensionUseFloor" data-dimension="floor" {% if dimension_settings.floor %}checked{% endif %}><label class="form-check-label" for="dimensionUseFloor">층 번호 사용</label></div>
+                        <div class="form-check"><input class="form-check-input dimension-setting" type="checkbox" id="dimensionUseBox" data-dimension="box" {% if dimension_settings.box %}checked{% endif %}><label class="form-check-label" for="dimensionUseBox">박스 번호 사용</label></div>
                     </div>
-                    <div class="small mt-1">사용하지 않는 번호대는 새 자리 코드에서 기본값 1(박스는 0)로 고정합니다. 새 코드는 구역 뒤 세 자리 형식입니다.</div>
+                    <div class="small mt-1">사용하지 않는 항목은 기본값으로 고정됩니다. 새 코드는 열-단스-층-박스 순서입니다.</div>
                     <button type="button" class="btn btn-outline-primary btn-sm mt-2" onclick="saveDimensionSettings()">번호대 설정 저장</button>
                 </div>
-                <!-- 탭 메뉴: 100번대(렉) / 층(10번대) / 박스(1번대) / 구역 / 단일 조합 / 직접입력 -->
+                <!-- 탭 메뉴: 단스 번호 / 층(10번대) / 박스(1번대) / 구역 / 단일 조합 / 직접입력 -->
                 <ul class="nav nav-pills nav-fill mb-3" id="locAddTabs" role="tablist">
                     <li class="nav-item">
                         <button class="nav-link active fw-bold py-1 small" id="tab-rack-btn" data-bs-toggle="pill" data-bs-target="#tab-rack" type="button">
-                            <i class="bi bi-grid-3x3-gap-fill me-1"></i>100번대(렉)
+                            <i class="bi bi-grid-3x3-gap-fill me-1"></i>단스 번호
                         </button>
                     </li>
                     <li class="nav-item">
                         <button class="nav-link fw-bold py-1 small" id="tab-floor-btn" data-bs-toggle="pill" data-bs-target="#tab-floor" type="button">
-                            <i class="bi bi-layers-fill me-1"></i>10번대(층)
+                            <i class="bi bi-layers-fill me-1"></i>층 번호
                         </button>
                     </li>
                     <li class="nav-item">
                         <button class="nav-link fw-bold py-1 small" id="tab-box-btn" data-bs-toggle="pill" data-bs-target="#tab-box" type="button">
-                            <i class="bi bi-box-seam-fill me-1"></i>1번대(박스)
+                            <i class="bi bi-box-seam-fill me-1"></i>박스 번호
                         </button>
                     </li>
                     <li class="nav-item">
                         <button class="nav-link fw-bold py-1 small" id="tab-zone-btn" data-bs-toggle="pill" data-bs-target="#tab-zone" type="button">
-                            <i class="bi bi-geo-alt-fill me-1"></i>구역 일괄
+                            <i class="bi bi-geo-alt-fill me-1"></i>열 일괄
                         </button>
                     </li>
                     <li class="nav-item">
@@ -269,23 +274,23 @@
                     <div class="tab-pane fade show active" id="tab-rack">
                         <div class="card border-primary mb-3 bg-light">
                             <div class="card-body p-3">
-                                <h6 class="fw-bold text-primary mb-2"><i class="bi bi-grid-3x3-gap-fill me-1"></i>100번대(열 내 렉 순번) 자동 생성</h6>
+                                <h6 class="fw-bold text-primary mb-2"><i class="bi bi-grid-3x3-gap-fill me-1"></i>단스 번호 일괄 생성</h6>
                                 <p class="text-muted small mb-3">
-                                    새 렉(예: <b>6</b>번 렉)을 추가하면 <b>1~5층 × 0~3번 박스 (구역당 20곳)</b>가 자동 생성됩니다.
+                                    새 단스(예: <b>6</b>번 단스)을 추가하면 <b>1~5층 × 0~3번 박스 (열당 20곳)</b>가 자동 생성됩니다.
                                 </p>
                                 
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">추가할 렉 번호(100번대)</label>
-                                    <input type="number" id="batchRackNum" class="form-control fw-bold text-center" value="1" min="1" max="9">
+                                    <label class="form-label small fw-bold">추가할 단스 번호</label>
+                                    <input type="number" id="batchRackNum" class="form-control fw-bold text-center" value="1" min="1" max="999">
                                 </div>
 
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">생성 대상 구역 선택</label>
+                                    <label class="form-label small fw-bold">생성 대상 열 선택</label>
                                     <div class="d-flex flex-wrap gap-3" id="batchRackZoneChecks">
                                         {% for z in zones %}
                                         <div class="form-check">
                                             <input class="form-check-input rack-zone-chk" type="checkbox" value="{{ z }}" id="chkZone_{{ z }}" checked>
-                                            <label class="form-check-label fw-bold" for="chkZone_{{ z }}">{{ z }}구역</label>
+                                            <label class="form-check-label fw-bold" for="chkZone_{{ z }}">{{ z }}열</label>
                                         </div>
                                         {% endfor %}
                                     </div>
@@ -293,51 +298,51 @@
 
                                 <div class="d-grid gap-2">
                                     <button type="button" class="btn btn-primary fw-bold py-2" onclick="executeRackBatchGenerate()">
-                                        <i class="bi bi-plus-square-fill me-1"></i>해당 100번대 렉 자리 자동 일괄 생성
+                                        <i class="bi bi-plus-square-fill me-1"></i>해당 단스 번호 자리 자동 일괄 생성
                                     </button>
                                     <button type="button" class="btn btn-outline-danger btn-sm" onclick="executeRackBatchDelete()">
-                                        <i class="bi bi-trash3 me-1"></i>해당 100번대 전체 일괄 삭제
+                                        <i class="bi bi-trash3 me-1"></i>해당 단스 번호 전체 일괄 삭제
                                     </button>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <!-- 탭 2: 10번대(층수) 자동 일괄 생성 & 일괄 삭제 (예: 6층 추가 시 전체 렉에 610, 620... 자동생성) -->
+                    <!-- 탭 2: 층 번호 자동 일괄 생성 & 일괄 삭제 (예: 6층 추가 시 전체 렉에 610, 620... 자동생성) -->
                     <div class="tab-pane fade" id="tab-floor">
                         <div class="card border-success mb-3 bg-light">
                             <div class="card-body p-3">
-                                <h6 class="fw-bold text-success mb-2"><i class="bi bi-layers-fill me-1"></i>10번대(층수) 일괄 생성</h6>
+                                <h6 class="fw-bold text-success mb-2"><i class="bi bi-layers-fill me-1"></i>층 번호 일괄 생성</h6>
                                 <p class="text-muted small mb-3">
-                                    새로운 층(예: <b>6</b>층)을 추가하면, 기존 모든 렉(100~600번대 등)에 해당 층의 <b>0~3번 박스</b>가 한 번에 생성됩니다.
+                                    새로운 층(예: <b>6</b>층)을 추가하면, 기존 모든 렉(모든 단스)에 해당 층의 <b>0~3번 박스</b>가 한 번에 생성됩니다.
                                 </p>
 
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">추가할 10번대 (층수 번호)</label>
+                                    <label class="form-label small fw-bold">추가할 층 번호</label>
                                     <div class="input-group">
-                                        <input type="number" id="batchFloorNum" class="form-control fw-bold text-center" value="6" min="1" max="9" placeholder="예: 6">
+                                        <input type="number" id="batchFloorNum" class="form-control fw-bold text-center" value="6" min="1" max="999" placeholder="예: 6">
                                         <span class="input-group-text fw-bold">층 (10번대)</span>
                                     </div>
-                                    <div class="form-text text-muted">예: 6 입력 시 각 렉마다 160~163, 260~263... 자리가 자동 생성됩니다.</div>
+                                    <div class="form-text text-muted">입력한 층 번호를 기존 단스마다 추가합니다.</div>
                                 </div>
 
                                 <div class="d-grid gap-2">
                                     <button type="button" class="btn btn-success text-white fw-bold py-2" onclick="executeFloorBatchGenerate()">
-                                        <i class="bi bi-plus-circle-fill me-1"></i>해당 10번대(층수) 전체 자리 자동 일괄 생성
+                                        <i class="bi bi-plus-circle-fill me-1"></i>해당 층 번호 전체 자리 자동 일괄 생성
                                     </button>
                                     <button type="button" class="btn btn-outline-danger btn-sm" onclick="executeFloorBatchDelete()">
-                                        <i class="bi bi-trash3 me-1"></i>해당 10번대(층수) 전체 일괄 삭제
+                                        <i class="bi bi-trash3 me-1"></i>해당 층 번호 전체 일괄 삭제
                                     </button>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <!-- 탭 3: 1번대(세부 박스) 자동 일괄 생성 & 일괄 삭제 (예: 4번 박스 추가 시 전체 렉/층에 끝자리 4번 자동생성) -->
+                    <!-- 탭 3: 박스 번호 자동 일괄 생성 & 일괄 삭제 (예: 4번 박스 추가 시 전체 렉/층에 끝자리 4번 자동생성) -->
                     <div class="tab-pane fade" id="tab-box">
                         <div class="card border-warning mb-3 bg-light">
                             <div class="card-body p-3">
-                                <h6 class="fw-bold text-dark mb-2"><i class="bi bi-box-seam-fill me-1"></i>1번대(세부 박스) 일괄 생성</h6>
+                                <h6 class="fw-bold text-dark mb-2"><i class="bi bi-box-seam-fill me-1"></i>박스 번호 일괄 생성</h6>
                                 <p class="text-muted small mb-3">
                                     박스 번호를 입력하면 기존 모든 <b>렉·층 조합</b>에 해당 박스 자리가 생성됩니다.
                                 </p>
@@ -345,37 +350,37 @@
                                 <div class="mb-3">
                                     <label class="form-label small fw-bold">추가할 1번대 (박스 번호)</label>
                                     <div class="input-group">
-                                        <input type="number" id="batchBoxNum" class="form-control fw-bold text-center" value="4" min="1" max="9" placeholder="예: 4">
-                                        <span class="input-group-text fw-bold">번 박스 (1번대)</span>
+                                        <input type="number" id="batchBoxNum" class="form-control fw-bold text-center" value="4" min="0" max="999" placeholder="예: 4">
+                                        <span class="input-group-text fw-bold">번 박스</span>
                                     </div>
-                                    <div class="form-text text-muted">예: 4 입력 시 114, 124, 134, 214... 자리가 자동 일괄 생성됩니다.</div>
+                                    <div class="form-text text-muted">입력한 박스 번호를 기존 단스와 층마다 추가합니다.</div>
                                 </div>
 
                                 <div class="d-grid gap-2">
                                     <button type="button" class="btn btn-warning fw-bold py-2" onclick="executeBoxBatchGenerate()">
-                                        <i class="bi bi-plus-circle-fill me-1"></i>해당 1번대(박스) 전체 자리 자동 일괄 생성
+                                        <i class="bi bi-plus-circle-fill me-1"></i>해당 박스 번호 전체 자리 자동 일괄 생성
                                     </button>
                                     <button type="button" class="btn btn-outline-danger btn-sm" onclick="executeBoxBatchDelete()">
-                                        <i class="bi bi-trash3 me-1"></i>해당 1번대(박스) 전체 일괄 삭제
+                                        <i class="bi bi-trash3 me-1"></i>해당 박스 번호 전체 일괄 삭제
                                     </button>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <!-- 탭 4: 구역 자동 일괄 생성 & 일괄 삭제 (예: C구역 추가 시 전체 자동생성) -->
+                    <!-- 탭 4: 구역 자동 일괄 생성 & 일괄 삭제 (예: C열 추가 시 전체 자동생성) -->
                     <div class="tab-pane fade" id="tab-zone">
                         <div class="card border-info mb-3 bg-light">
                             <div class="card-body p-3">
-                                <h6 class="fw-bold text-info mb-2"><i class="bi bi-diagram-3-fill me-1"></i>새 구역(C, D 등) 전체 세트 자동 생성</h6>
+                                <h6 class="fw-bold text-info mb-2"><i class="bi bi-diagram-3-fill me-1"></i>새 열(C, D 등) 전체 자리 생성</h6>
                                 <p class="text-muted small mb-3">
-                                    새 창고 구역(예: <b>C</b>)을 추가하면 기존 렉 번호에 맞춰 해당 구역의 <b>모든 자리(100곳 이상)</b>가 즉시 자동 생성됩니다.
+                                    새 창고 열(예: <b>C</b>)을 추가하면 기존 단스 번호에 맞춰 해당 열의 <b>모든 자리(100곳 이상)</b>가 즉시 자동 생성됩니다.
                                 </p>
                                 
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">새 구역 영문 기호</label>
+                                    <label class="form-label small fw-bold">새 열 기호</label>
                                     <div class="input-group">
-                                        <input type="text" id="batchZoneCode" class="form-control fw-bold text-uppercase text-center" placeholder="새 구역 또는 기존 A/B 보완 (예: C, A)" maxlength="5">
+                                        <input type="text" id="batchZoneCode" class="form-control fw-bold text-uppercase text-center" placeholder="새 열 또는 기존 A/B 보완 (예: C, A)" maxlength="5">
                                         <span class="input-group-text fw-bold">구역</span>
                                     </div>
                                 </div>
@@ -383,19 +388,19 @@
                                 <div class="mb-3">
                                     <label class="form-label small fw-bold">QR 코드 단계 선택</label>
                                     <div class="d-flex flex-wrap gap-3">
-                                        <div class="form-check"><input class="form-check-input zone-dimension" type="checkbox" id="zoneUseRack" checked><label class="form-check-label" for="zoneUseRack">100번대 렉</label></div>
-                                        <div class="form-check"><input class="form-check-input zone-dimension" type="checkbox" id="zoneUseFloor" checked><label class="form-check-label" for="zoneUseFloor">10번대 층</label></div>
-                                        <div class="form-check"><input class="form-check-input zone-dimension" type="checkbox" id="zoneUseBox" checked><label class="form-check-label" for="zoneUseBox">1번대 박스</label></div>
+                                        <div class="form-check"><input class="form-check-input zone-dimension" type="checkbox" id="zoneUseRack" checked><label class="form-check-label" for="zoneUseRack">단스 번호</label></div>
+                                        <div class="form-check"><input class="form-check-input zone-dimension" type="checkbox" id="zoneUseFloor" checked><label class="form-check-label" for="zoneUseFloor">층 번호</label></div>
+                                        <div class="form-check"><input class="form-check-input zone-dimension" type="checkbox" id="zoneUseBox" checked><label class="form-check-label" for="zoneUseBox">박스 번호</label></div>
                                     </div>
-                                    <div class="form-text">선택한 번호대 범위대로 구역 QR 자리를 생성합니다. 선택 해제한 단계는 기본 번호 하나만 생성됩니다.</div>
+                                    <div class="form-text">선택한 번호대 범위대로 열 QR 자리를 생성합니다. 선택 해제한 단계는 기본 번호 하나만 생성됩니다.</div>
                                 </div>
 
                                 <div class="d-grid gap-2">
                                     <button type="button" class="btn btn-info text-white fw-bold py-2" onclick="executeZoneBatchGenerate()">
-                                        <i class="bi bi-plus-circle-fill me-1"></i>이 구역 전체 세트 자동 생성
+                                        <i class="bi bi-plus-circle-fill me-1"></i>이 열 전체 세트 자동 생성
                                     </button>
                                     <button type="button" class="btn btn-outline-danger btn-sm" onclick="executeZoneBatchDelete()">
-                                        <i class="bi bi-trash3 me-1"></i>이 구역 전체 일괄 삭제
+                                        <i class="bi bi-trash3 me-1"></i>이 열 전체 일괄 삭제
                                     </button>
                                 </div>
                             </div>
@@ -405,40 +410,40 @@
                     <!-- 탭 3: 단일 선택 생성기 -->
                     <div class="tab-pane fade" id="tab-combo">
                         <div class="row g-2 mb-2">
-                            <!-- 1. 구역 선택 -->
+                            <!-- 1. 열 선택 -->
                             <div class="col-4">
                                 <label class="form-label small fw-bold mb-1">구역</label>
                                 <div class="d-flex gap-1">
                                     <select id="selZone" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                         {% for z in zones %}
-                                        <option value="{{ z }}">{{ z }}구역</option>
+                                        <option value="{{ z }}">{{ z }}열</option>
                                         {% endfor %}
                                         {% if not zones %}
-                                        <option value="" selected disabled>구역 추가 필요</option>
+                                        <option value="" selected disabled>열 추가 필요</option>
                                         {% endif %}
                                     </select>
-                                    <button type="button" class="btn btn-outline-success btn-sm" onclick="addWarehouseZone()" title="새 구역 추가"><i class="bi bi-plus-lg"></i></button>
-                                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="deleteSelectedWarehouseZone()" title="선택한 구역 삭제" {% if not zones %}disabled{% endif %}><i class="bi bi-trash3"></i></button>
+                                    <button type="button" class="btn btn-outline-success btn-sm" onclick="addWarehouseZone()" title="새 열 추가"><i class="bi bi-plus-lg"></i></button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="deleteSelectedWarehouseZone()" title="선택한 열 삭제" {% if not zones %}disabled{% endif %}><i class="bi bi-trash3"></i></button>
                                 </div>
                             </div>
 
                             <!-- 2. 100번대 (렉) -->
                             <div class="col-4">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <label class="form-label small fw-bold mb-0">100번대(렉)</label>
-                                    <div class="btn-group btn-group-sm"><button type="button" class="btn btn-outline-primary py-0 px-1" data-dimension-add="rack" onclick="addCustomOption('selRack', '추가할 렉 번호(숫자 1자리)를 입력하세요:', 'selRack', '번 렉')">+추가</button><button type="button" class="btn btn-outline-danger py-0 px-1" onclick="deleteSelectedDimension('rack','selRack')">선택 삭제</button></div>
+                                    <label class="form-label small fw-bold mb-0">단스 번호</label>
+                                    <div class="btn-group btn-group-sm"><button type="button" class="btn btn-outline-primary py-0 px-1" data-dimension-add="rack" onclick="addCustomOption('selRack', '추가할 단스 번호를 입력하세요:', 'selRack', '번 단스')">+추가</button><button type="button" class="btn btn-outline-danger py-0 px-1" onclick="deleteSelectedDimension('rack','selRack')">선택 삭제</button></div>
                                 </div>
                                 <select id="selRack" class="form-select form-select-sm" onchange="updatePreviewCode()">
                                     {% for r in racks %}
-                                    <option value="{{ r }}">{{ r }}번 렉</option>
+                                    <option value="{{ r }}">{{ r }}번 단스</option>
                                     {% endfor %}
                                 </select>
                             </div>
 
-                            <!-- 3. 10번대 (층수) -->
+                            <!-- 3. 층 번호 -->
                             <div class="col-6">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <label class="form-label small fw-bold mb-0">10번대 (층수)</label>
+                                    <label class="form-label small fw-bold mb-0">층 번호</label>
                                     <div class="btn-group btn-group-sm"><button type="button" class="btn btn-outline-primary py-0 px-1" data-dimension-add="floor" onclick="addCustomOption('selFloor', '추가할 층수 번호를 입력하세요:', 'selFloor', '층')">+추가</button><button type="button" class="btn btn-outline-danger py-0 px-1" onclick="deleteSelectedDimension('floor','selFloor')">선택 삭제</button></div>
                                 </div>
                                 <select id="selFloor" class="form-select form-select-sm" onchange="updatePreviewCode()">
@@ -454,7 +459,7 @@
                             <!-- 4. 1번대 (세부 박스 번호) -->
                             <div class="col-6">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <label class="form-label small fw-bold mb-0">1번대 (세부 박스)</label>
+                                    <label class="form-label small fw-bold mb-0">박스 번호</label>
                                     <div class="btn-group btn-group-sm"><button type="button" class="btn btn-outline-primary py-0 px-1" data-dimension-add="box" onclick="addCustomOption('selBox', '추가할 박스 번호를 입력하세요:', 'selBox', '번 박스')">+추가</button><button type="button" class="btn btn-outline-danger py-0 px-1" onclick="deleteSelectedDimension('box','selBox')">선택 삭제</button></div>
                                 </div>
                                 <select id="selBox" class="form-select form-select-sm" onchange="updatePreviewCode()">
@@ -475,8 +480,8 @@
                         <!-- 실시간 코드 미리보기 -->
                         <div class="alert alert-primary text-center py-2 mb-3">
                             <div class="small text-muted">등록될 단일 장소 코드 및 명칭</div>
-                            <h2 class="mb-0 fw-black text-primary" id="previewCode">A-111</h2>
-                            <strong class="text-dark" id="previewName">A구역 1번 렉 1층 (1번 박스)</strong>
+                            <h2 class="mb-0 fw-black text-primary" id="previewCode">A-1-1-1</h2>
+                            <strong class="text-dark" id="previewName">A열 1번 단스 1층 (1번 박스)</strong>
                         </div>
 
                         <div class="d-grid gap-2">
@@ -490,11 +495,11 @@
                     <div class="tab-pane fade" id="tab-direct">
                         <div class="mb-2">
                             <label class="form-label small fw-bold">장소 코드 직접 입력</label>
-                            <input type="text" id="directCodeInput" class="form-control form-control-sm text-uppercase fw-bold" placeholder="예: C-612, D-101..." oninput="updateDirectPreview()">
+                            <input type="text" id="directCodeInput" class="form-control form-control-sm text-uppercase fw-bold" placeholder="예: C-6-1-2, D-1-1-0..." oninput="updateDirectPreview()">
                         </div>
                         <div class="mb-2">
                             <label class="form-label small fw-bold">장소 명칭 (설명)</label>
-                            <input type="text" id="directNameInput" class="form-control form-control-sm" placeholder="예: C구역 6번 렉 1층 (2번 박스)" oninput="updateDirectPreview()">
+                            <input type="text" id="directNameInput" class="form-control form-control-sm" placeholder="예: C열 6번 단스 1층 (2번 박스)" oninput="updateDirectPreview()">
                         </div>
                         <!-- 실시간 코드 미리보기 -->
                         <div class="alert alert-secondary text-center py-2 mb-3">
@@ -514,7 +519,7 @@
                 <hr class="my-3">
                 <div class="text-center">
                     <button class="btn btn-link btn-sm text-decoration-none text-muted" onclick="generateStandardSet()">
-                        <i class="bi bi-arrow-counterclockwise me-1"></i>A/B구역 3자리 코드 기본 200개 복원
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>A/B열 기본 장소 200개 복원
                     </button>
                 </div>
             </div>
@@ -632,8 +637,8 @@
         if (!inputVal || !inputVal.trim()) return;
 
         const cleanVal = inputVal.trim().toUpperCase();
-        if (selectId !== 'selZone' && (!/^[0-9]$/.test(cleanVal))) {
-            alert("번호대 값은 0~9 사이의 한 자리 숫자로 입력해주세요.");
+        if (selectId !== 'selZone' && (!/^\d{1,3}$/.test(cleanVal))) {
+            alert("각 숫자는 0~999까지 입력할 수 있습니다.");
             return;
         }
         for (let i = 0; i < sel.options.length; i++) {
@@ -648,7 +653,7 @@
         const opt = document.createElement('option');
         opt.value = cleanVal;
         if (selectId === 'selZone') {
-            opt.text = cleanVal + '구역';
+            opt.text = cleanVal + '열';
         } else if (labelSuffix) {
             opt.text = cleanVal + labelSuffix;
         } else {
@@ -684,8 +689,8 @@
             alert('삭제할 번호를 선택해주세요.');
             return;
         }
-        const labels = { rack: '100번대 렉', floor: '10번대 층', box: '1번대 박스' };
-        if (!confirm(`${labels[type]} ${target}에 해당하는 모든 구역의 자리 QR을 삭제할까요?\n재고가 연결된 자리는 삭제되지 않습니다.`)) return;
+        const labels = { rack: '단스 번호', floor: '층 번호', box: '박스 번호' };
+        if (!confirm(`${labels[type]} ${target}에 해당하는 모든 열의 자리 QR을 삭제할까요?\n재고가 연결된 자리는 삭제되지 않습니다.`)) return;
         try {
             const response = await fetch('/api/locations/delete_group', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -822,11 +827,11 @@
         const floor = dimensionSettings.floor ? (document.getElementById('selFloor')?.value || '1') : '1';
         const box = dimensionSettings.box ? (document.getElementById('selBox')?.value ?? '1') : '0';
 
-        const code = `${zone}-${rack}${floor}${box}`;
+        const code = `${zone}-${rack}-${floor}-${box}`;
         document.getElementById('previewCode').innerText = code;
 
-        let name = `${zone}구역`;
-        if (dimensionSettings.rack) name += ` ${rack}번 렉`;
+        let name = `${zone}열`;
+        if (dimensionSettings.rack) name += ` ${rack}번 단스`;
         if (dimensionSettings.floor) name += ` ${floor}층`;
         if (dimensionSettings.box) name += ` (${box}번 박스)`;
         document.getElementById('previewName').innerText = name;
@@ -846,11 +851,11 @@
         });
 
         if (selectedZones.length === 0) {
-            alert("생성 대상 구역을 최소 1개 이상 선택해주세요.");
+            alert("생성 대상 열을 최소 1개 이상 선택해주세요.");
             return;
         }
 
-        if (!confirm(`${rackVal}번 렉(1~5층, 박스 0~3) 자리를 ${selectedZones.join(', ')}구역에 자동 생성하시겠습니까?`)) {
+        if (!confirm(`${rackVal}번 단스(1~5층, 박스 0~3) 자리를 ${selectedZones.join(', ')}열에 자동 생성하시겠습니까?`)) {
             return;
         }
 
@@ -881,7 +886,7 @@
             return;
         }
 
-        if (!confirm(`⚠️ 정말로 ${rackVal}00번대(${rackVal}번 렉)의 모든 장소를 완전히 일괄 삭제하시겠습니까?`)) {
+        if (!confirm(`⚠️ 정말로 ${rackVal}번 단스의 모든 장소를 완전히 일괄 삭제하시겠습니까?`)) {
             return;
         }
 
@@ -912,7 +917,7 @@
             return;
         }
 
-        if (!confirm(`모든 구역 및 렉에 ${floorVal}층(10번대) 자리를 자동 일괄 생성하시겠습니까?`)) {
+        if (!confirm(`모든 열 및 렉에 ${floorVal}층 자리를 자동 일괄 생성하시겠습니까?`)) {
             return;
         }
 
@@ -943,7 +948,7 @@
             return;
         }
 
-        if (!confirm(`⚠️ 정말로 모든 구역 및 렉의 '${floorVal}층(10번대)' 장소를 완전히 일괄 삭제하시겠습니까?`)) {
+        if (!confirm(`⚠️ 정말로 모든 열 및 렉의 '${floorVal}층' 장소를 완전히 일괄 삭제하시겠습니까?`)) {
             return;
         }
 
@@ -974,7 +979,7 @@
             return;
         }
 
-        if (!confirm(`기존 모든 렉/층 조합에 ${boxVal}번 박스(1번대) 자리를 생성하시겠습니까?`)) {
+        if (!confirm(`기존 모든 렉/층 조합에 ${boxVal}번 박스 자리를 생성하시겠습니까?`)) {
             return;
         }
 
@@ -1005,7 +1010,7 @@
             return;
         }
 
-        if (!confirm(`⚠️ 정말로 모든 구역/렉/층수의 '${boxVal}번 박스(1번대)' 장소를 완전히 일괄 삭제하시겠습니까?`)) {
+        if (!confirm(`⚠️ 정말로 모든 열/렉/층수의 '${boxVal}번 박스' 장소를 완전히 일괄 삭제하시겠습니까?`)) {
             return;
         }
 
@@ -1028,7 +1033,7 @@
         });
     }
 
-    // 3. 구역 일괄 생성
+    // 3. 열 일괄 생성
     function getZoneDimensionOptions() {
         return {
             include_rack: dimensionSettings.rack && document.getElementById('zoneUseRack').checked,
@@ -1040,11 +1045,11 @@
     function executeZoneBatchGenerate() {
         const zoneVal = document.getElementById('batchZoneCode').value.trim().toUpperCase();
         if (!zoneVal) {
-            alert("구역 영문 기호를 입력해주세요. (예: C)");
+            alert("열 기호를 입력해주세요. (예: C)");
             return;
         }
 
-        if (!confirm(`${zoneVal}구역에 선택한 QR 코드 단계를 적용해 누락된 장소를 생성할까요?\n기존에 존재하는 장소 코드는 그대로 유지됩니다.`)) {
+        if (!confirm(`${zoneVal}열에 선택한 QR 코드 단계를 적용해 누락된 장소를 생성할까요?\n기존에 존재하는 장소 코드는 그대로 유지됩니다.`)) {
             return;
         }
 
@@ -1067,11 +1072,11 @@
         });
     }
 
-    // 4. 구역 일괄 삭제
+    // 4. 열 일괄 삭제
     function executeZoneBatchDelete() {
         const zoneVal = document.getElementById('batchZoneCode').value.trim().toUpperCase();
         if (!zoneVal) {
-            alert("삭제할 구역 영문 기호를 입력해주세요. (예: C)");
+            alert("삭제할 열 기호를 입력해주세요. (예: C)");
             return;
         }
 
@@ -1099,14 +1104,14 @@
     }
 
     async function addWarehouseZone() {
-        const rawValue = prompt("추가할 구역 코드를 입력하세요. (예: C, D, A1)");
+        const rawValue = prompt("추가할 열 기호를 입력하세요. (예: C, D, A1)");
         if (!rawValue || !rawValue.trim()) return;
         const zoneVal = rawValue.trim().toUpperCase().replace(/구역$/, '').trim();
         if (!/^[A-Z0-9]{1,5}$/.test(zoneVal)) {
-            alert("구역 코드는 영문 대문자와 숫자 1~5자로 입력해주세요.");
+            alert("열 기호는 영문 대문자와 숫자 1~5자로 입력해주세요.");
             return;
         }
-        if (!confirm(`${zoneVal}구역과 현재 설정된 100·10·1번대 QR 자리를 추가할까요?`)) return;
+        if (!confirm(`${zoneVal}열과 현재 설정된 단스·층·박스 QR 자리를 추가할까요?`)) return;
 
         try {
             const response = await fetch('/api/locations/zones', {
@@ -1115,11 +1120,11 @@
                 body: JSON.stringify({ zone: zoneVal })
             });
             const result = await response.json();
-            if (!response.ok || !result.success) throw new Error(result.message || '구역 추가에 실패했습니다.');
+            if (!response.ok || !result.success) throw new Error(result.message || '열 추가에 실패했습니다.');
             alert(result.message);
             location.reload();
         } catch (error) {
-            alert(`구역 추가 실패: ${error.message || error}`);
+            alert(`열 추가 실패: ${error.message || error}`);
         }
     }
 
@@ -1127,36 +1132,36 @@
         const input = document.getElementById('zoneManageCode');
         const zoneVal = (input?.value || '').trim().toUpperCase().replace(/구역$/, '').trim();
         if (!zoneVal) {
-            alert('추가할 구역 코드를 입력해주세요. (예: A, C)');
+            alert('추가할 열 기호를 입력해주세요. (예: A, C)');
             input?.focus();
             return;
         }
         if (!/^[A-Z0-9]{1,5}$/.test(zoneVal)) {
-            alert('구역 코드는 영문 대문자 또는 숫자 1~5자로 입력해주세요.');
+            alert('열 기호는 영문 대문자 또는 숫자 1~5자로 입력해주세요.');
             return;
         }
-        if (!confirm(`${zoneVal}구역과 현재 설정된 번호대 기준 QR 자리를 생성할까요?`)) return;
+        if (!confirm(`${zoneVal}열과 현재 설정된 번호대 기준 QR 자리를 생성할까요?`)) return;
         try {
             const response = await fetch('/api/locations/zones', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ zone: zoneVal })
             });
             const result = await response.json();
-            if (!response.ok || !result.success) throw new Error(result.message || '구역 추가에 실패했습니다.');
+            if (!response.ok || !result.success) throw new Error(result.message || '열 추가에 실패했습니다.');
             alert(result.message);
             location.reload();
         } catch (error) {
-            alert(`구역 추가 실패: ${error.message || error}`);
+            alert(`열 추가 실패: ${error.message || error}`);
         }
     }
 
     async function deleteWarehouseZone(zoneVal) {
         zoneVal = String(zoneVal || '').trim().toUpperCase();
         if (!zoneVal) {
-            alert("삭제할 구역을 선택해주세요.");
+            alert("삭제할 열을 선택해주세요.");
             return;
         }
-        if (!confirm(`⚠️ ${zoneVal}구역의 모든 장소 QR 코드를 삭제할까요?\n\n해당 구역에 재고가 연결돼 있으면 삭제가 거부됩니다.`)) return;
+        if (!confirm(`⚠️ ${zoneVal}열의 모든 장소 QR 코드를 삭제할까요?\n\n해당 열에 재고가 연결돼 있으면 삭제가 거부됩니다.`)) return;
 
         try {
             const response = await fetch('/api/locations/delete_group', {
@@ -1165,11 +1170,11 @@
                 body: JSON.stringify({ type: 'zone', target: zoneVal })
             });
             const result = await response.json();
-            if (!response.ok || !result.success) throw new Error(result.message || '구역 삭제에 실패했습니다.');
+            if (!response.ok || !result.success) throw new Error(result.message || '열 삭제에 실패했습니다.');
             alert(result.message);
             location.reload();
         } catch (error) {
-            alert(`구역 삭제 실패: ${error.message || error}`);
+            alert(`열 삭제 실패: ${error.message || error}`);
         }
     }
 
@@ -1199,7 +1204,7 @@
         } else {
             const zone = document.getElementById('selZone').value;
             if (!zone) {
-                alert("장소를 등록하기 전에 구역을 추가해주세요.");
+                alert("장소를 등록하기 전에 열을 추가해주세요.");
                 return;
             }
             const rack = dimensionSettings.rack ? document.getElementById('selRack').value : '1';
@@ -1248,7 +1253,7 @@
     }
 
     function generateStandardSet() {
-        if (!confirm("A/B구역 1~5번 렉 (1~5층, 박스 0~3번) 보관장소를 일괄 생성하시겠습니까?")) return;
+        if (!confirm("A/B열 1~5번 단스 (1~5층, 박스 0~3번) 보관장소를 일괄 생성하시겠습니까?")) return;
 
         fetch('/api/locations/generate_standard', { method: 'POST' })
         .then(res => res.json())
