@@ -331,12 +331,8 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-        const badge = document.getElementById('headerWorkerBadge');
-        if (badge) {
-            badge.innerText = currentWorker;
-            badge.onclick = changeWorker;
-            badge.style.cursor = 'pointer';
-        }
+        const nameNode = document.getElementById('headerWorkerName');
+        if (nameNode) nameNode.textContent = currentWorker;
         setScanMode(scanMode);
         // 페이지 로드/새로고침 시 최근 스캔 내역 10건 자동 복원 표시
         loadRecentScans();
@@ -363,15 +359,12 @@
             .catch(() => {});
     }
 
-    function changeWorker() {
-        let name = prompt("작업자 성함 또는 닉네임을 입력하세요:", currentWorker);
-        if (name && name.trim()) {
-            currentWorker = name.trim();
-            localStorage.setItem('km_worker', currentWorker);
-            const badge = document.getElementById('headerWorkerBadge');
-            if (badge) badge.innerText = currentWorker;
-        }
-    }
+    window.addEventListener('kaeru-worker-changed', event => {
+        currentWorker = event.detail?.worker || localStorage.getItem('km_worker') || '작업자1';
+    });
+    window.addEventListener('storage', event => {
+        if (event.key === 'km_worker') currentWorker = event.newValue || '작업자1';
+    });
 
     function clearLocation() {
         currentLocation = '';
