@@ -527,7 +527,7 @@
 
         selectedItems.forEach(it => {
             // 접수번호와 보관자리만 아무 기호 없이 순수 문자열 그대로 행 추가
-            excelData.push([String(it.item_number).trim(), String(it.location_code || '').trim()]);
+            excelData.push([String(it.item_number).trim(), formatLocationCode(it.location_code)]);
         });
 
         // 워크시트 생성 (모든 셀을 텍스트 타입 's'로 지정하여 왜곡/기호 추가 방지)
