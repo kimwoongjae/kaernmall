@@ -886,10 +886,35 @@ def api_locations_box_only():
     data = request.json or {}
     aisle = str(data.get("zone", "")).strip().upper()
     action = str(data.get("action", "add")).strip().lower()
-    group = str(data.get("group", "")).strip()
-    box = str(data.get("box", "")).strip()
     if aisle not in {"S", "SS"}:
         return jsonify({"success": False, "message": "S 또는 SS 박스 전용 열을 선택해주세요."}), 400
+
+    if action == "generate_grid":
+        first_max = str(data.get("first_max", "")).strip()
+        second_max = str(data.get("second_max", "")).strip()
+        if not first_max.isdigit() or not 1 <= int(first_max) <= 999:
+            return jsonify({"success": False, "message": "첫 번호 끝값은 1~999 사이로 입력해주세요."}), 400
+        if not second_max.isdigit() or not 1 <= int(second_max) <= 999:
+            return jsonify({"success": False, "message": "두 번째 번호 끝값은 1~999 사이로 입력해주세요."}), 400
+        first_max, second_max = int(first_max), int(second_max)
+        if first_max * second_max > 10000:
+            return jsonify({"success": False, "message": "한 번에 최대 10,000개까지만 생성할 수 있습니다."}), 400
+        codes = [f"{aisle}{first_number}-{second_number}"
+                 for second_number in range(1, second_max + 1)
+                 for first_number in range(1, first_max + 1)]
+        conn = database.get_connection()
+        count = 0
+        with conn:
+            for code in codes:
+                name, zone_name = database.parse_location_name(code)
+                cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)", (code, name, zone_name))
+                count += cur.rowcount
+        conn.close()
+        return jsonify({"success": True, "count": count,
+                        "message": f"{aisle} 위치 {count}개를 생성했습니다. 순서 예: {aisle}1-1, {aisle}2-1, {aisle}1-2"})
+
+    group = str(data.get("group", "")).strip()
+    box = str(data.get("box", "")).strip()
     if not group.isdigit() or not 1 <= int(group) <= 999:
         return jsonify({"success": False, "message": "박스 구분 번호는 1~999 사이 숫자로 입력해주세요."}), 400
     group = str(int(group))
@@ -911,23 +936,7 @@ def api_locations_box_only():
         codes = [code]
         if action == "delete_box":
             conn = database.get_connection()
-    elif action in {"generate_grid", "delete_group"}:
-        if action == "generate_grid":
-            if not box.isdigit() or not 1 <= int(box) <= 999:
-                return jsonify({"success": False, "message": "두 번째 번호 범위는 1~999 사이 숫자로 입력해주세요."}), 400
-            # 코드 순서를 S1-1, S2-1, S1-2, S2-2 형태로 생성합니다.
-            codes = [f"{aisle}{first_number}-{second_number}"
-                     for second_number in range(1, int(box) + 1)
-                     for first_number in range(1, int(group) + 1)]
-            conn = database.get_connection()
-            count = 0
-            with conn:
-                for code in codes:
-                    name, zone_name = database.parse_location_name(code)
-                    cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)", (code, name, zone_name))
-                    count += cur.rowcount
-            conn.close()
-            return jsonify({"success": True, "count": count, "message": f"{aisle} 박스 위치 {count}개를 {aisle}1-1, {aisle}2-1 순서로 생성했습니다."})
+    elif action == "delete_group":
         conn = database.get_connection()
         codes = [row["code"] for row in conn.execute("SELECT code FROM locations").fetchall()
                  if re.fullmatch(rf"{re.escape(aisle)}{re.escape(group)}-\d+", row["code"])]
