@@ -903,15 +903,41 @@ def api_locations_box_only():
                  for second_number in range(1, second_max + 1)
                  for first_number in range(1, first_max + 1)]
         conn = database.get_connection()
+        existing_rows = conn.execute("SELECT code, zone FROM locations").fetchall()
+        legacy_codes = []
+        for row in existing_rows:
+            code = str(row["code"]).strip().upper()
+            zone = database.location_zone_code(code)
+            if not zone:
+                zone = str(row["zone"] or "").strip().upper().replace("열", "").replace("구역", "")
+            if zone in {"S", "SS"} and not re.fullmatch(r"(?:SS|S)\d+-\d+", code):
+                legacy_codes.append(code)
+
+        if legacy_codes:
+            placeholders = ",".join("?" for _ in legacy_codes)
+            assigned = conn.execute(
+                f"SELECT COUNT(*) FROM items WHERE location_code IN ({placeholders})", legacy_codes
+            ).fetchone()[0]
+            if assigned:
+                conn.close()
+                return jsonify({"success": False,
+                                "message": f"기존 일반형 S/SS 자리 {len(legacy_codes)}곳 중 재고 {assigned}건이 연결되어 있습니다. 재고를 다른 위치로 옮긴 뒤 다시 생성해주세요."}), 409
+
         count = 0
         with conn:
+            if legacy_codes:
+                placeholders = ",".join("?" for _ in legacy_codes)
+                conn.execute(f"DELETE FROM location_aliases WHERE location_code IN ({placeholders}) OR alias_code IN ({placeholders})",
+                             legacy_codes + legacy_codes)
+                conn.execute(f"DELETE FROM locations WHERE code IN ({placeholders})", legacy_codes)
             for code in codes:
                 name, zone_name = database.parse_location_name(code)
                 cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)", (code, name, zone_name))
                 count += cur.rowcount
         conn.close()
         return jsonify({"success": True, "count": count,
-                        "message": f"{aisle} 위치 {count}개를 생성했습니다. 순서 예: {aisle}1-1, {aisle}2-1, {aisle}1-2"})
+                        "removed_legacy_count": len(legacy_codes),
+                        "message": f"기존 일반형 S/SS 자리 {len(legacy_codes)}곳을 정리하고 {aisle} 전용 위치 {count}개를 생성했습니다."})
 
     group = str(data.get("group", "")).strip()
     box = str(data.get("box", "")).strip()
