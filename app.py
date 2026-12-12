@@ -69,16 +69,21 @@ def get_location_zones(conn):
 
 
 def sort_location_rows(rows):
-    """정렬 시 S/SS 전용 코드는 두 번째 숫자, 첫 번째 숫자 순으로 둡니다."""
-    def sort_key(loc):
+    """기존 코드 정렬은 유지하고 S/SS 전용 코드만 첫 번호 우선으로 정렬합니다."""
+    ordered = sorted(rows, key=lambda loc: str(loc["code"]))
+    special_rows = []
+    special_indexes = []
+    for index, loc in enumerate(ordered):
         code = str(loc["code"]).strip().upper()
         match = re.fullmatch(r"(SS|S)(\d+)-(\d+)", code)
         if match:
             aisle, first_number, second_number = match.groups()
-            return (aisle, 1, int(second_number), int(first_number), code)
-        zone = database.location_zone_code(code)
-        return (zone, 0, 0, 0, code)
-    return sorted(rows, key=sort_key)
+            special_indexes.append(index)
+            special_rows.append((aisle, int(first_number), int(second_number), loc))
+    special_rows.sort(key=lambda item: (item[0], item[1], item[2]))
+    for index, item in zip(special_indexes, special_rows):
+        ordered[index] = item[3]
+    return ordered
 
 def get_local_ip():
     """창고 공유기(LAN/Wi-Fi) 내 현재 PC의 IP 주소 자동 조회"""
@@ -900,8 +905,8 @@ def api_locations_box_only():
         if first_max * second_max > 10000:
             return jsonify({"success": False, "message": "한 번에 최대 10,000개까지만 생성할 수 있습니다."}), 400
         codes = [f"{aisle}{first_number}-{second_number}"
-                 for second_number in range(1, second_max + 1)
-                 for first_number in range(1, first_max + 1)]
+                 for first_number in range(1, first_max + 1)
+                 for second_number in range(1, second_max + 1)]
         conn = database.get_connection()
         existing_rows = conn.execute("SELECT code, zone FROM locations").fetchall()
         legacy_codes = []
