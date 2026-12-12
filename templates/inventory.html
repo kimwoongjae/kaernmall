@@ -21,10 +21,12 @@
 
     <!-- 검색 필터 폼 -->
     <div class="row g-2 mb-2">
-        <div class="col-12 col-md-3">
+        <div class="col-12 col-md-4">
             <div class="input-group">
                 <span class="input-group-text"><i class="bi bi-search"></i></span>
                 <input type="text" id="searchInput" class="form-control" placeholder="접수번호, 고객명, 작업자..." onkeyup="if(event.key==='Enter') loadInventory()">
+                <button class="btn btn-outline-secondary" type="button" onclick="clearInventorySearch()" title="검색어 지우기" aria-label="검색어 지우기"><i class="bi bi-x-lg"></i></button>
+                <button class="btn btn-outline-primary" type="button" onclick="openInventorySearchCamera()" title="QR 스캔 검색" aria-label="QR 스캔 검색"><i class="bi bi-camera-fill"></i></button>
             </div>
         </div>
         <div class="col-6 col-md-2">
@@ -52,6 +54,21 @@
         </div>
         <div class="col-12 col-md-2 d-grid gap-1">
             <button class="btn btn-primary fw-bold" onclick="loadInventory()"><i class="bi bi-arrow-repeat me-1"></i> 조회</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="inventorySearchCameraModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">접수번호 QR 검색</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="닫기"></button>
+            </div>
+            <div class="modal-body">
+                <div id="inventorySearchQrReader" class="w-100"></div>
+                <div id="inventorySearchQrStatus" class="small text-muted mt-2">카메라를 시작합니다...</div>
+            </div>
         </div>
     </div>
 </div>
@@ -225,6 +242,7 @@
 {% block scripts %}
 <script>
     let currentInventoryData = [];
+    let inventorySearchScanner = null;
     const LOCAL_BACKUP_KEY = 'km_inventory_permanent_backup';
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -301,6 +319,59 @@
 
     function loadInventory() {
         fetchInventoryData();
+    }
+
+    function clearInventorySearch() {
+        document.getElementById('searchInput').value = '';
+        loadInventory();
+        document.getElementById('searchInput').focus();
+    }
+
+    function openInventorySearchCamera() {
+        if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+            alert('카메라 검색은 HTTPS 주소에서 사용할 수 있습니다.');
+            return;
+        }
+        const modalEl = document.getElementById('inventorySearchCameraModal');
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+        modalEl.addEventListener('shown.bs.modal', startInventorySearchCamera, { once: true });
+        modalEl.addEventListener('hidden.bs.modal', stopInventorySearchCamera, { once: true });
+    }
+
+    function startInventorySearchCamera() {
+        const status = document.getElementById('inventorySearchQrStatus');
+        if (inventorySearchScanner) stopInventorySearchCamera();
+        inventorySearchScanner = new Html5Qrcode('inventorySearchQrReader', {
+            formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE]
+        });
+        inventorySearchScanner.start(
+            { facingMode: 'environment' },
+            { fps: 10, aspectRatio: 1.333333, videoConstraints: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+            decodedText => {
+                if (!inventorySearchScanner) return;
+                const found = [];
+                String(decodedText).split(/\r?\n/).forEach(line => {
+                    if (/\b20\d{2}[./-]\d{1,2}[./-]\d{1,2}\b/.test(line)) return;
+                    (line.match(/(?<!\d)\d{4,10}(?!\d)/g) || []).forEach(number => {
+                        if (!found.includes(number)) found.push(number);
+                    });
+                });
+                document.getElementById('searchInput').value = found.length ? found.join(',') : decodedText.trim();
+                stopInventorySearchCamera();
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('inventorySearchCameraModal')).hide();
+                loadInventory();
+            },
+            () => {}
+        ).then(() => { status.textContent = 'QR 코드를 화면 안에 맞춰주세요.'; })
+          .catch(error => { status.textContent = `카메라 오류: ${error}`; });
+    }
+
+    function stopInventorySearchCamera() {
+        if (!inventorySearchScanner) return;
+        const scanner = inventorySearchScanner;
+        inventorySearchScanner = null;
+        scanner.stop().then(() => scanner.clear()).catch(() => {});
     }
 
     function openCheckoutModal() {

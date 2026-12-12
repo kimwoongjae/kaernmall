@@ -118,6 +118,10 @@ def inventory():
     conn.close()
     return render_template("inventory.html", locations=locations)
 
+@app.route("/audit")
+def inventory_audit():
+    return render_template("audit.html")
+
 @app.route("/locations")
 def locations():
     conn = database.get_connection()
@@ -526,7 +530,14 @@ def api_inventory():
         sql += " AND date(updated_at) <= date(?)"
         params.append(end_date)
 
-    if query:
+    query_numbers = [token for token in re.split(r"[\s,，;；]+", query) if token]
+    is_number_list = len(query_numbers) > 1 and all(re.fullmatch(r"\d{4,10}", token) for token in query_numbers)
+
+    if query and is_number_list:
+        placeholders = ",".join(["?"] * len(query_numbers))
+        sql += f" AND item_number IN ({placeholders})"
+        params.extend(query_numbers)
+    elif query:
         if bundle_ids:
             # 직접 매칭 OR 같은 bundle_id를 가진 항목 모두 포함
             placeholders = ",".join(["?" for _ in bundle_ids])
@@ -546,6 +557,200 @@ def api_inventory():
 
     items = [dict(row) for row in rows]
     return jsonify({"success": True, "items": items, "count": len(items)})
+
+
+def extract_audit_item_numbers(scanned_text):
+    """상품 라벨 QR에서 접수번호를 뽑고 날짜/시간 숫자는 제외합니다."""
+    found = []
+    for line in str(scanned_text or "").splitlines():
+        line = line.strip()
+        if re.search(r"\b20\d{2}[./-]\d{1,2}[./-]\d{1,2}\b", line):
+            continue
+        for match in re.findall(r"(?<!\d)\d{4,10}(?!\d)", line):
+            if match not in found:
+                found.append(match)
+    return found
+
+
+def inventory_audit_result(conn, audit_id):
+    audit = conn.execute("SELECT * FROM inventory_audits WHERE audit_id = ?", (audit_id,)).fetchone()
+    if not audit:
+        return None
+
+    expected_rows = conn.execute(
+        "SELECT item_number, location_code FROM inventory_audit_expected WHERE audit_id = ?",
+        (audit_id,),
+    ).fetchall()
+    expected = {row["item_number"]: row["location_code"] for row in expected_rows}
+    latest_scans = conn.execute("""
+        SELECT s.item_number, s.location_code
+        FROM inventory_audit_scans s
+        JOIN (
+            SELECT item_number, MAX(id) AS latest_id
+            FROM inventory_audit_scans WHERE audit_id = ? GROUP BY item_number
+        ) latest ON latest.latest_id = s.id
+    """, (audit_id,)).fetchall()
+    scanned = {row["item_number"]: row["location_code"] for row in latest_scans}
+
+    results = []
+    counts = {"정상": 0, "자리불일치": 0, "미스캔": 0, "추가발견": 0}
+    for item_number, expected_location in expected.items():
+        actual_location = scanned.get(item_number)
+        if actual_location is None:
+            result = "미스캔"
+        elif actual_location != expected_location:
+            result = "자리불일치"
+        else:
+            result = "정상"
+        counts[result] += 1
+        results.append({
+            "item_number": item_number,
+            "expected_location": expected_location,
+            "scanned_location": actual_location or "",
+            "result": result,
+        })
+
+    for item_number, actual_location in scanned.items():
+        if item_number not in expected:
+            counts["추가발견"] += 1
+            results.append({
+                "item_number": item_number,
+                "expected_location": "",
+                "scanned_location": actual_location,
+                "result": "추가발견",
+            })
+
+    results.sort(key=lambda row: (row["result"], row["item_number"]))
+    return {
+        "audit": dict(audit),
+        "expected_count": len(expected),
+        "scanned_count": len(scanned),
+        "counts": counts,
+        "results": results,
+    }
+
+
+@app.route("/api/audit/active", methods=["GET"])
+def api_audit_active():
+    conn = database.get_connection()
+    audits = conn.execute("""
+        SELECT a.audit_id, a.worker, a.started_at, COUNT(e.item_number) AS expected_count
+        FROM inventory_audits a
+        LEFT JOIN inventory_audit_expected e ON e.audit_id = a.audit_id
+        WHERE a.status = '진행중'
+        GROUP BY a.audit_id
+        ORDER BY a.started_at DESC
+    """).fetchall()
+    conn.close()
+    return jsonify({"success": True, "audits": [dict(row) for row in audits]})
+
+
+@app.route("/api/audit/start", methods=["POST"])
+def api_audit_start():
+    data = request.json or {}
+    worker = str(data.get("worker", "작업자1")).strip() or "작업자1"
+    audit_id = uuid.uuid4().hex[:12]
+    now_str = database.local_now_str()
+    conn = database.get_connection()
+    with conn:
+        conn.execute(
+            "INSERT INTO inventory_audits (audit_id, worker, status, started_at) VALUES (?, ?, '진행중', ?)",
+            (audit_id, worker, now_str),
+        )
+        conn.execute("""
+            INSERT INTO inventory_audit_expected (audit_id, item_number, location_code)
+            SELECT ?, item_number, location_code FROM items WHERE status = '보관중'
+        """, (audit_id,))
+    expected_count = conn.execute(
+        "SELECT COUNT(*) FROM inventory_audit_expected WHERE audit_id = ?", (audit_id,)
+    ).fetchone()[0]
+    conn.close()
+    return jsonify({"success": True, "audit_id": audit_id, "worker": worker,
+                    "started_at": now_str, "expected_count": expected_count})
+
+
+@app.route("/api/audit/scan", methods=["POST"])
+def api_audit_scan():
+    data = request.json or {}
+    audit_id = str(data.get("audit_id", "")).strip()
+    scanned_text = str(data.get("qr_text", "")).strip()
+    current_location = str(data.get("location_code", "")).strip().upper()
+    worker = str(data.get("worker", "작업자1")).strip() or "작업자1"
+    if not audit_id or not scanned_text:
+        return jsonify({"success": False, "message": "점검과 QR 내용을 확인해주세요."}), 400
+
+    conn = database.get_connection()
+    audit = conn.execute(
+        "SELECT status FROM inventory_audits WHERE audit_id = ?", (audit_id,)
+    ).fetchone()
+    if not audit or audit["status"] != "진행중":
+        conn.close()
+        return jsonify({"success": False, "message": "진행 중인 재고파악이 아닙니다."}), 409
+
+    is_loc, loc_code = is_location_qr(scanned_text, conn)
+    if is_loc:
+        location = conn.execute("SELECT code, name FROM locations WHERE code = ?", (loc_code,)).fetchone()
+        if not location:
+            conn.close()
+            return jsonify({"success": False, "message": f"등록된 장소 QR이 아닙니다: {loc_code}"}), 400
+        conn.close()
+        return jsonify({"success": True, "type": "location", "location_code": location["code"],
+                        "location_name": location["name"], "message": f"장소 {location['code']} 선택됨"})
+
+    numbers = extract_audit_item_numbers(scanned_text)
+    if not numbers:
+        conn.close()
+        return jsonify({"success": False, "message": "QR에서 접수번호를 찾지 못했습니다."}), 400
+    if not current_location:
+        conn.close()
+        return jsonify({"success": False, "message": "먼저 장소 QR을 스캔해주세요."}), 400
+    location = conn.execute("SELECT code FROM locations WHERE code = ?", (current_location,)).fetchone()
+    if not location:
+        conn.close()
+        return jsonify({"success": False, "message": "선택한 장소가 등록되어 있지 않습니다. 장소 QR을 다시 스캔해주세요."}), 400
+
+    now_str = database.local_now_str()
+    with conn:
+        for item_number in numbers:
+            conn.execute("""
+                INSERT INTO inventory_audit_scans (audit_id, item_number, location_code, worker, scanned_at)
+                VALUES (?, ?, ?, ?, ?)
+            """, (audit_id, item_number, current_location, worker, now_str))
+    scanned_count = conn.execute(
+        "SELECT COUNT(DISTINCT item_number) FROM inventory_audit_scans WHERE audit_id = ?", (audit_id,)
+    ).fetchone()[0]
+    conn.close()
+    return jsonify({"success": True, "type": "items", "numbers": numbers, "count": len(numbers),
+                    "scanned_count": scanned_count, "location_code": current_location,
+                    "message": f"{len(numbers)}건 스캔 기록 완료 ({current_location})"})
+
+
+@app.route("/api/audit/<audit_id>/end", methods=["POST"])
+def api_audit_end(audit_id):
+    conn = database.get_connection()
+    audit = conn.execute("SELECT status FROM inventory_audits WHERE audit_id = ?", (audit_id,)).fetchone()
+    if not audit:
+        conn.close()
+        return jsonify({"success": False, "message": "재고파악 기록을 찾을 수 없습니다."}), 404
+    if audit["status"] == "진행중":
+        with conn:
+            conn.execute(
+                "UPDATE inventory_audits SET status = '종료', ended_at = ? WHERE audit_id = ?",
+                (database.local_now_str(), audit_id),
+            )
+    result = inventory_audit_result(conn, audit_id)
+    conn.close()
+    return jsonify({"success": True, **result})
+
+
+@app.route("/api/audit/<audit_id>/results", methods=["GET"])
+def api_audit_results(audit_id):
+    conn = database.get_connection()
+    result = inventory_audit_result(conn, audit_id)
+    conn.close()
+    if not result:
+        return jsonify({"success": False, "message": "재고파악 기록을 찾을 수 없습니다."}), 404
+    return jsonify({"success": True, **result})
 
 @app.route("/api/checkout", methods=["POST"])
 def api_checkout():

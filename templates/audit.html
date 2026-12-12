@@ -1,0 +1,329 @@
+{% extends "layout.html" %}
+
+{% block title %}재고파악 - 카에루몰 창고 시스템{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/@taluks/html5-qrcode@2.4.0/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+    #auditReader { max-width: 760px; margin: 0 auto; }
+    .audit-stat { min-width: 120px; }
+    .audit-log { max-height: 240px; overflow: auto; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card p-3 mb-3">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h4 class="fw-bold mb-0"><i class="bi bi-clipboard2-check text-primary me-2"></i>재고파악</h4>
+        <span id="auditStateBadge" class="badge text-bg-secondary">점검 전</span>
+    </div>
+    <p class="text-muted mt-2 mb-0">시작 시점의 보관중 재고를 기준으로 저장하고, 장소 QR과 상품 QR을 스캔해 위치와 누락·추가 재고를 비교합니다. 재고파악 스캔은 기존 재고 정보를 변경하지 않습니다.</p>
+</div>
+
+<div class="card p-3 mb-3" id="auditSetupCard">
+    <div class="row g-2 align-items-end">
+        <div class="col-12 col-md-5">
+            <label class="form-label fw-bold" for="activeAuditSelect">진행 중인 재고파악 참여</label>
+            <div class="input-group">
+                <select class="form-select" id="activeAuditSelect"><option value="">진행 중인 점검 없음</option></select>
+                <button class="btn btn-outline-primary" type="button" onclick="joinSelectedAudit()">참여</button>
+                <button class="btn btn-outline-secondary" type="button" onclick="refreshActiveAudits()" title="목록 새로고침"><i class="bi bi-arrow-clockwise"></i></button>
+            </div>
+        </div>
+        <div class="col-12 col-md-4 small text-muted">여러 기기에서 같은 점검을 하려면 진행 중인 점검을 선택해 참여하세요.</div>
+        <div class="col-12 col-md-3 d-grid">
+            <button class="btn btn-primary fw-bold" id="startAuditButton" type="button" onclick="startAudit()"><i class="bi bi-play-circle me-1"></i>재고파악 시작</button>
+        </div>
+    </div>
+</div>
+
+<div class="card p-3 mb-3 d-none" id="auditActiveCard">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+        <div>
+            <div class="fw-bold fs-5">점검 진행 중 <span id="auditWorker" class="badge text-bg-primary"></span></div>
+            <div class="small text-muted">시작: <span id="auditStartedAt"></span> · 점검 ID: <code id="auditIdLabel"></code></div>
+        </div>
+        <button class="btn btn-danger fw-bold" id="endAuditButton" type="button" onclick="endAudit()"><i class="bi bi-stop-circle me-1"></i>종료하고 비교</button>
+    </div>
+    <div class="d-flex flex-wrap gap-2 my-3">
+        <div class="border rounded p-2 text-center audit-stat"><div class="small text-muted">시작 당시 재고</div><strong id="expectedCount">0</strong></div>
+        <div class="border rounded p-2 text-center audit-stat"><div class="small text-muted">스캔한 접수번호</div><strong id="scannedCount">0</strong></div>
+        <div class="border rounded p-2 flex-grow-1"><div class="small text-muted">현재 장소</div><strong id="currentAuditLocation">장소 QR을 먼저 스캔하세요</strong></div>
+    </div>
+    <div class="alert alert-info py-2 mb-3">장소 QR을 한 번 스캔한 뒤 그 장소의 상품 QR을 계속 스캔하세요. 다른 장소로 이동하면 새 장소 QR을 스캔하면 됩니다.</div>
+    <div class="d-flex gap-2 mb-2">
+        <button class="btn btn-outline-primary fw-bold" id="auditCameraButton" type="button" onclick="toggleAuditCamera()"><i class="bi bi-camera-video me-1"></i>카메라 시작</button>
+    </div>
+    <div id="auditReader" class="mb-3"></div>
+    <div class="input-group mb-2">
+        <textarea class="form-control font-monospace" id="auditManualQr" rows="2" placeholder="스캐너 입력 내용을 붙여넣거나 QR 텍스트 입력"></textarea>
+        <button class="btn btn-success fw-bold" type="button" onclick="submitManualAuditScan()">입력 저장</button>
+    </div>
+    <div id="auditMessage" class="small text-muted mb-2">장소 QR 스캔을 기다리는 중입니다.</div>
+    <div class="audit-log list-group" id="auditScanLog"></div>
+</div>
+
+<div class="card p-3 d-none" id="auditResultsCard">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div><h5 class="fw-bold mb-1">재고파악 비교 결과</h5><div class="small text-muted" id="auditResultMeta"></div></div>
+        <button class="btn btn-success fw-bold" type="button" onclick="downloadAuditExcel()"><i class="bi bi-file-earmark-excel me-1"></i>엑셀 다운로드</button>
+    </div>
+    <div class="row g-2 mb-3" id="auditResultCounts"></div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle text-center">
+            <thead class="table-dark"><tr><th>결과</th><th>접수번호</th><th>기존 자리</th><th>스캔 자리</th></tr></thead>
+            <tbody id="auditResultsBody"></tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const AUDIT_ID_KEY = 'km_inventory_audit_id';
+    const AUDIT_LOCATION_KEY = 'km_inventory_audit_location';
+    let activeAuditId = '';
+    let auditScanner = null;
+    let auditScanBusy = false;
+    let latestAuditResults = null;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        await refreshActiveAudits();
+        const savedId = localStorage.getItem(AUDIT_ID_KEY) || '';
+        if (savedId) {
+            try {
+                const response = await fetch(`/api/audit/${encodeURIComponent(savedId)}/results`);
+                const data = await response.json();
+                if (data.success) {
+                    if (data.audit.status === '진행중') {
+                        activateAudit(data, false);
+                        updateAuditProgress(data);
+                    } else {
+                        showAuditResults(data);
+                    }
+                } else {
+                    localStorage.removeItem(AUDIT_ID_KEY);
+                    localStorage.removeItem(AUDIT_LOCATION_KEY);
+                }
+            } catch (error) { console.error('Audit restore failed', error); }
+        }
+    });
+
+    function currentWorker() {
+        return (localStorage.getItem('km_worker') || '작업자1').trim() || '작업자1';
+    }
+
+    async function refreshActiveAudits() {
+        try {
+            const response = await fetch('/api/audit/active');
+            const data = await response.json();
+            const select = document.getElementById('activeAuditSelect');
+            select.innerHTML = '<option value="">진행 중인 점검 없음</option>';
+            (data.audits || []).forEach(audit => {
+                const option = document.createElement('option');
+                option.value = audit.audit_id;
+                option.textContent = `${audit.started_at} · ${audit.worker} · 기준 ${audit.expected_count}건`;
+                select.appendChild(option);
+            });
+        } catch (error) { console.error('Active audit list failed', error); }
+    }
+
+    async function startAudit() {
+        if (activeAuditId) return;
+        if (!confirm('현재 보관중인 재고를 기준으로 재고파악을 시작할까요?')) return;
+        const button = document.getElementById('startAuditButton');
+        button.disabled = true;
+        try {
+            const response = await fetch('/api/audit/start', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ worker: currentWorker() })
+            });
+            const data = await response.json();
+            if (!data.success) throw new Error(data.message || '시작하지 못했습니다.');
+            activateAudit({ audit: { audit_id: data.audit_id, worker: data.worker, started_at: data.started_at, status: '진행중' }, expected_count: data.expected_count, scanned_count: 0 }, true);
+            await refreshActiveAudits();
+            setAuditMessage(`재고파악을 시작했습니다. 기준 재고 ${data.expected_count}건을 저장했습니다.`, 'success');
+        } catch (error) { alert(error.message); }
+        finally { button.disabled = false; }
+    }
+
+    async function joinSelectedAudit() {
+        if (activeAuditId) return;
+        const auditId = document.getElementById('activeAuditSelect').value;
+        if (!auditId) { alert('참여할 진행 중인 점검을 선택해주세요.'); return; }
+        try {
+            const response = await fetch(`/api/audit/${encodeURIComponent(auditId)}/results`);
+            const data = await response.json();
+            if (!data.success || data.audit.status !== '진행중') throw new Error('이 점검은 이미 종료되었습니다. 목록을 새로고침해주세요.');
+            activateAudit(data, true);
+            updateAuditProgress(data);
+        } catch (error) { alert(error.message); await refreshActiveAudits(); }
+    }
+
+    function activateAudit(data, clearOldLocation) {
+        activeAuditId = data.audit.audit_id;
+        localStorage.setItem(AUDIT_ID_KEY, activeAuditId);
+        if (clearOldLocation) localStorage.removeItem(AUDIT_LOCATION_KEY);
+        document.getElementById('auditSetupCard').classList.add('d-none');
+        document.getElementById('auditActiveCard').classList.remove('d-none');
+        document.getElementById('auditResultsCard').classList.add('d-none');
+        document.getElementById('auditStateBadge').className = 'badge text-bg-success';
+        document.getElementById('auditStateBadge').textContent = '진행 중';
+        document.getElementById('auditWorker').textContent = data.audit.worker || currentWorker();
+        document.getElementById('auditStartedAt').textContent = data.audit.started_at || '';
+        document.getElementById('auditIdLabel').textContent = activeAuditId;
+        document.getElementById('expectedCount').textContent = Number(data.expected_count || 0).toLocaleString();
+        const location = localStorage.getItem(AUDIT_LOCATION_KEY) || '';
+        document.getElementById('currentAuditLocation').textContent = location ? formatLocationCode(location) : '장소 QR을 먼저 스캔하세요';
+        refreshActiveAudits();
+    }
+
+    function toggleAuditCamera() {
+        if (auditScanner) stopAuditCamera(); else startAuditCamera();
+    }
+
+    function startAuditCamera() {
+        if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+            alert('카메라 스캔은 HTTPS 주소에서 사용할 수 있습니다.');
+            return;
+        }
+        const button = document.getElementById('auditCameraButton');
+        auditScanner = new Html5Qrcode('auditReader', { formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE] });
+        auditScanner.start(
+            { facingMode: 'environment' },
+            { fps: 10, aspectRatio: 1.333333, videoConstraints: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+            decodedText => {
+                if (auditScanBusy) return;
+                auditScanBusy = true;
+                submitAuditScan(decodedText).finally(() => setTimeout(() => { auditScanBusy = false; }, 1200));
+            },
+            () => {}
+        ).then(() => {
+            button.innerHTML = '<i class="bi bi-stop-circle me-1"></i>카메라 정지';
+            button.classList.replace('btn-outline-primary', 'btn-danger');
+        }).catch(error => {
+            auditScanner = null;
+            setAuditMessage(`카메라 오류: ${error}`, 'danger');
+        });
+    }
+
+    function stopAuditCamera() {
+        if (!auditScanner) return;
+        const scanner = auditScanner;
+        auditScanner = null;
+        scanner.stop().then(() => scanner.clear()).catch(() => {});
+        const button = document.getElementById('auditCameraButton');
+        button.innerHTML = '<i class="bi bi-camera-video me-1"></i>카메라 시작';
+        button.classList.replace('btn-danger', 'btn-outline-primary');
+    }
+
+    async function submitManualAuditScan() {
+        const input = document.getElementById('auditManualQr');
+        const value = input.value.trim();
+        if (!value) return;
+        await submitAuditScan(value);
+        input.value = '';
+    }
+
+    async function submitAuditScan(qrText) {
+        if (!activeAuditId) { setAuditMessage('먼저 재고파악을 시작하거나 진행 중 점검에 참여하세요.', 'warning'); return; }
+        try {
+            const response = await fetch('/api/audit/scan', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    audit_id: activeAuditId, qr_text: qrText,
+                    location_code: localStorage.getItem(AUDIT_LOCATION_KEY) || '', worker: currentWorker()
+                })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.message || '스캔 내용을 저장하지 못했습니다.');
+            if (data.type === 'location') {
+                localStorage.setItem(AUDIT_LOCATION_KEY, data.location_code);
+                document.getElementById('currentAuditLocation').textContent = formatLocationCode(data.location_code);
+                setAuditMessage(`장소 ${formatLocationCode(data.location_code)} 선택. 이 장소의 상품을 계속 스캔하세요.`, 'primary');
+            } else {
+                document.getElementById('scannedCount').textContent = Number(data.scanned_count || 0).toLocaleString();
+                setAuditMessage(`${data.message}: ${data.numbers.join(', ')}`, 'success');
+                appendAuditLog(data);
+            }
+        } catch (error) { setAuditMessage(error.message, 'danger'); }
+    }
+
+    function appendAuditLog(data) {
+        const list = document.getElementById('auditScanLog');
+        const row = document.createElement('div');
+        row.className = 'list-group-item py-2';
+        row.innerHTML = `<div class="d-flex justify-content-between"><strong>${escapeAuditHtml(data.numbers.join(', '))}</strong><span class="badge text-bg-success">${data.count}건</span></div><small class="text-muted">${escapeAuditHtml(formatLocationCode(data.location_code))} · ${escapeAuditHtml(currentWorker())}</small>`;
+        list.prepend(row);
+        while (list.children.length > 30) list.lastElementChild.remove();
+    }
+
+    function escapeAuditHtml(value) {
+        return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+    }
+
+    function setAuditMessage(message, type = 'muted') {
+        const element = document.getElementById('auditMessage');
+        element.className = `small mb-2 text-${type}`;
+        element.textContent = message;
+    }
+
+    async function endAudit() {
+        if (!activeAuditId || !confirm('재고파악을 종료하고 기존 재고와 스캔 결과를 비교할까요?')) return;
+        stopAuditCamera();
+        const button = document.getElementById('endAuditButton');
+        button.disabled = true;
+        try {
+            const response = await fetch(`/api/audit/${encodeURIComponent(activeAuditId)}/end`, { method: 'POST' });
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.message || '비교 결과를 만들지 못했습니다.');
+            localStorage.removeItem(AUDIT_ID_KEY);
+            localStorage.removeItem(AUDIT_LOCATION_KEY);
+            activeAuditId = '';
+            showAuditResults(data);
+            await refreshActiveAudits();
+        } catch (error) { alert(error.message); }
+        finally { button.disabled = false; }
+    }
+
+    function updateAuditProgress(data) {
+        document.getElementById('scannedCount').textContent = Number(data.scanned_count || 0).toLocaleString();
+    }
+
+    function showAuditResults(data) {
+        latestAuditResults = data;
+        document.getElementById('auditSetupCard').classList.remove('d-none');
+        document.getElementById('auditActiveCard').classList.add('d-none');
+        document.getElementById('auditResultsCard').classList.remove('d-none');
+        document.getElementById('auditStateBadge').className = 'badge text-bg-secondary';
+        document.getElementById('auditStateBadge').textContent = '점검 종료';
+        const ended = data.audit.ended_at ? `종료: ${data.audit.ended_at}` : `시작: ${data.audit.started_at}`;
+        document.getElementById('auditResultMeta').textContent = `${data.audit.worker} · ${ended} · 기준 ${data.expected_count}건 / 스캔 ${data.scanned_count}건`;
+        const colors = { '정상': 'success', '미스캔': 'danger', '자리불일치': 'warning', '추가발견': 'info' };
+        document.getElementById('auditResultCounts').innerHTML = Object.entries(data.counts).map(([label, count]) =>
+            `<div class="col-6 col-md-3"><div class="card border text-center p-2"><span class="small text-muted">${label}</span><strong class="fs-5 text-${colors[label]}">${Number(count).toLocaleString()}건</strong></div></div>`
+        ).join('');
+        document.getElementById('auditResultsBody').innerHTML = data.results.map(item =>
+            `<tr><td><span class="badge text-bg-${colors[item.result]}">${item.result}</span></td><td class="font-monospace fw-bold">${escapeAuditHtml(item.item_number)}</td><td>${item.expected_location ? escapeAuditHtml(formatLocationCode(item.expected_location)) : '-'}</td><td>${item.scanned_location ? escapeAuditHtml(formatLocationCode(item.scanned_location)) : '-'}</td></tr>`
+        ).join('') || '<tr><td colspan="4" class="text-muted py-4">비교할 재고가 없습니다.</td></tr>';
+    }
+
+    function downloadAuditExcel() {
+        if (!latestAuditResults) return;
+        const rows = [['결과', '접수번호', '기존 자리', '스캔 자리']];
+        latestAuditResults.results.forEach(item => rows.push([
+            item.result, item.item_number,
+            item.expected_location ? formatLocationCode(item.expected_location) : '',
+            item.scanned_location ? formatLocationCode(item.scanned_location) : ''
+        ]));
+        const sheet = XLSX.utils.aoa_to_sheet(rows);
+        sheet['!cols'] = [{ wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 18 }];
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, sheet, '재고파악 결과');
+        XLSX.writeFile(workbook, `재고파악_${latestAuditResults.audit.started_at.slice(0, 10)}.xlsx`);
+    }
+
+    window.addEventListener('beforeunload', stopAuditCamera);
+</script>
+{% endblock %}

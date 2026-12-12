@@ -156,6 +156,37 @@ def init_db():
             )
         """)
 
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS inventory_audits (
+                audit_id TEXT PRIMARY KEY,
+                worker TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT '진행중',
+                started_at TEXT NOT NULL,
+                ended_at TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS inventory_audit_expected (
+                audit_id TEXT NOT NULL,
+                item_number TEXT NOT NULL,
+                location_code TEXT NOT NULL,
+                PRIMARY KEY (audit_id, item_number),
+                FOREIGN KEY (audit_id) REFERENCES inventory_audits(audit_id) ON DELETE CASCADE
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS inventory_audit_scans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                audit_id TEXT NOT NULL,
+                item_number TEXT NOT NULL,
+                location_code TEXT NOT NULL,
+                worker TEXT NOT NULL,
+                scanned_at TEXT NOT NULL,
+                FOREIGN KEY (audit_id) REFERENCES inventory_audits(audit_id) ON DELETE CASCADE
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_inventory_audit_scans_audit_item ON inventory_audit_scans(audit_id, item_number, id)")
+
         # 기존 4자리(1000번대 포함) 코드를 3자리로 옮깁니다.
         # 원래 QR 라벨을 계속 스캔할 수 있도록 예전 코드는 별칭으로 남깁니다.
         migrated = conn.execute(
