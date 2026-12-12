@@ -23,6 +23,11 @@ def parse_location_name(code):
     if code_clean.startswith("LOC:"):
         code_clean = code_clean[4:].strip()
 
+    special = re.fullmatch(r'^(SS|S)(\d+)-(\d+)$', code_clean)
+    if special:
+        aisle, group_num, box_num = special.groups()
+        return f"{aisle}열 박스 {int(group_num)}-{int(box_num)}", f"{aisle}열"
+
     m = re.fullmatch(r'^([A-Z0-9]+)-(\d+)-(\d+)-(\d+)$', code_clean)
     if m:
         aisle, rack, floor, box = m.groups()
@@ -40,9 +45,22 @@ def parse_location_name(code):
 
     return code_clean, "기타"
 
-def display_location_code(code):
-    """Show A-1-1-0 as A1-1 and omit the trailing zero box segment."""
+def location_zone_code(code):
+    """Return the aisle identifier for standard and S/SS box-only codes."""
     code_clean = str(code or "").strip().upper()
+    special = re.fullmatch(r"^(SS|S)\d+-\d+$", code_clean)
+    if special:
+        return special.group(1)
+    if "-" in code_clean:
+        return code_clean.split("-", 1)[0]
+    return ""
+
+
+def display_location_code(code):
+    """Show standard location codes compactly; preserve S/SS box-only codes."""
+    code_clean = str(code or "").strip().upper()
+    if re.fullmatch(r"^(SS|S)\d+-\d+$", code_clean):
+        return code_clean
     match = re.fullmatch(r"([A-Z0-9]+)-(\d+)-(\d+)-(\d+)", code_clean)
     if match:
         aisle, rack, floor, box = match.groups()

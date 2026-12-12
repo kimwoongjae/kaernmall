@@ -127,6 +127,31 @@
         </div>
     </div>
 
+    <div class="card p-3 mb-3 shadow-sm border-start border-warning border-4">
+        <h5 class="mb-2 fw-bold text-warning-emphasis"><i class="bi bi-boxes me-1"></i>S / SS 박스 전용 관리</h5>
+        <div class="small text-muted mb-2">S1-1처럼 박스 구분 번호와 박스 번호를 따로 관리합니다. 예: S1-1, S1-2, S2-1, S2-2</div>
+        <div class="row g-2 align-items-end">
+            <div class="col-4 col-md-2">
+                <label class="form-label small fw-bold" for="boxOnlyZone">전용 열</label>
+                <select class="form-select" id="boxOnlyZone"><option value="S">S</option><option value="SS">SS</option></select>
+            </div>
+            <div class="col-4 col-md-2">
+                <label class="form-label small fw-bold" for="boxOnlyGroup">박스 구분</label>
+                <input class="form-control" type="number" id="boxOnlyGroup" min="1" max="999" value="1">
+            </div>
+            <div class="col-4 col-md-2">
+                <label class="form-label small fw-bold" for="boxOnlyNumber">박스 번호 / 개수</label>
+                <input class="form-control" type="number" id="boxOnlyNumber" min="1" max="999" value="1">
+            </div>
+            <div class="col-12 col-md d-flex flex-wrap gap-2">
+                <button class="btn btn-primary" type="button" onclick="manageBoxOnlyLocation('add')">선택 자리 추가</button>
+                <button class="btn btn-success" type="button" onclick="manageBoxOnlyLocation('generate_group')">그룹에 1~번호 일괄 추가</button>
+                <button class="btn btn-outline-danger" type="button" onclick="manageBoxOnlyLocation('delete_box')">선택 자리 삭제</button>
+                <button class="btn btn-danger" type="button" onclick="manageBoxOnlyLocation('delete_group')">그룹 전체 삭제</button>
+            </div>
+        </div>
+    </div>
+
     <!-- 2. 빠른 필터 및 액션 바 -->
     <div class="card p-3 mb-3 shadow-sm">
         <div class="small text-muted mb-2">각 구분에서 버튼을 여러 개 눌러 함께 선택할 수 있습니다. 선택한 구분끼리는 모두 적용되며, 같은 구분 안에서는 하나라도 맞으면 표시됩니다. ‘전체’ 버튼은 해당 구분 선택을 해제합니다.</div>
@@ -177,9 +202,11 @@
     <!-- 3. 등록된 자리 카드 목록 -->
     <div class="row g-2 mb-4" id="locCardsContainer">
         {% for loc in locations %}
-        {% set loc_zone = loc.code.split('-')[0] if '-' in loc.code else loc.zone %}
+        {% set loc_zone = location_zone_code(loc.code) or loc.zone %}
         {% set loc_parts = loc.code.split('-') %}
-        {% if loc_parts|length == 4 %}
+        {% if loc_zone in ['S', 'SS'] and loc_parts|length == 2 %}
+            {% set loc_rack = loc_parts[0][loc_zone|length:] %}{% set loc_floor = '' %}{% set loc_box = loc_parts[1] %}
+        {% elif loc_parts|length == 4 %}
             {% set loc_rack = loc_parts[1] %}{% set loc_floor = loc_parts[2] %}{% set loc_box = loc_parts[3] %}
         {% else %}
             {% set loc_num = loc_parts[1] if loc_parts|length > 1 else '' %}
@@ -287,7 +314,7 @@
                                 <div class="mb-3">
                                     <label class="form-label small fw-bold">생성 대상 열 선택</label>
                                     <div class="d-flex flex-wrap gap-3" id="batchRackZoneChecks">
-                                        {% for z in zones %}
+                                        {% for z in standard_zones %}
                                         <div class="form-check">
                                             <input class="form-check-input rack-zone-chk" type="checkbox" value="{{ z }}" id="chkZone_{{ z }}" checked>
                                             <label class="form-check-label fw-bold" for="chkZone_{{ z }}">{{ z }}열</label>
@@ -415,11 +442,11 @@
                                 <label class="form-label small fw-bold mb-1">구역</label>
                                 <div class="d-flex gap-1">
                                     <select id="selZone" class="form-select form-select-sm" onchange="updatePreviewCode()">
-                                        {% for z in zones %}
+                                        {% for z in standard_zones %}
                                         <option value="{{ z }}">{{ z }}열</option>
                                         {% endfor %}
-                                        {% if not zones %}
-                                        <option value="" selected disabled>열 추가 필요</option>
+                                        {% if not standard_zones %}
+                                        <option value="" selected disabled>S/SS 박스 전용 관리 사용</option>
                                         {% endif %}
                                     </select>
                                     <button type="button" class="btn btn-outline-success btn-sm" onclick="addWarehouseZone()" title="새 열 추가"><i class="bi bi-plus-lg"></i></button>
@@ -1286,6 +1313,30 @@
         `;
         window.print();
         location.reload();
+    }
+
+    async function manageBoxOnlyLocation(action) {
+        const zone = document.getElementById('boxOnlyZone').value;
+        const group = document.getElementById('boxOnlyGroup').value.trim();
+        const box = document.getElementById('boxOnlyNumber').value.trim();
+        const actionLabel = { add: '자리를 추가', generate_group: '그룹 박스를 추가', delete_box: '자리를 삭제', delete_group: '그룹 전체를 삭제' }[action];
+        if (!group || ((action === 'add' || action === 'delete_box' || action === 'generate_group') && !box)) {
+            alert('박스 구분 번호와 필요한 박스 번호를 입력해주세요.');
+            return;
+        }
+        if (!confirm(`${zone}${group} ${actionLabel}할까요?`)) return;
+        try {
+            const response = await fetch('/api/locations/box_only', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ zone, group, box, action })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.message || '박스 자리 관리에 실패했습니다.');
+            alert(result.message);
+            location.reload();
+        } catch (error) {
+            alert(`박스 자리 관리 실패: ${error.message || error}`);
+        }
     }
 
     window.addEventListener('DOMContentLoaded', () => { loadCustomOptions(); applyDimensionSettings(); });

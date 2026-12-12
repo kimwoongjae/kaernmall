@@ -14,6 +14,7 @@ import database
 app = Flask(__name__)
 database.init_db()
 app.jinja_env.globals["display_location_code"] = database.display_location_code
+app.jinja_env.globals["location_zone_code"] = database.location_zone_code
 
 LOCATION_DIMENSION_DEFAULTS = {"rack": True, "floor": True, "box": True}
 
@@ -51,12 +52,9 @@ def get_location_zones(conn):
         zones = []
     zones = [str(zone).strip().upper().replace("구역", "") for zone in zones]
     zones = [zone for zone in zones if re.fullmatch(r"[A-Z0-9]{1,5}", zone)]
-    present = conn.execute(
-        "SELECT DISTINCT SUBSTR(code, 1, INSTR(code, '-') - 1) AS z "
-        "FROM locations WHERE code LIKE '%-%'"
-    ).fetchall()
+    present = conn.execute("SELECT code FROM locations WHERE code LIKE '%-%'").fetchall()
     for row in present:
-        zone = str(row["z"] or "").strip().upper()
+        zone = database.location_zone_code(row["code"]).strip().upper()
         if re.fullmatch(r"[A-Z0-9]{1,5}", zone) and zone not in zones:
             zones.append(zone)
     if not zones and not saved:
@@ -108,6 +106,7 @@ def locations():
     loc_list = conn.execute("SELECT code, name, zone FROM locations ORDER BY code ASC").fetchall()
     dimension_settings = get_location_dimension_settings(conn)
     zones = get_location_zones(conn)
+    standard_zones = [zone for zone in zones if zone not in {"S", "SS"}]
     conn.commit()
     conn.close()
     racks_set = set()
@@ -128,7 +127,7 @@ def locations():
 
     storage_warning = bool(os.environ.get("RENDER") and not os.environ.get("WAREHOUSE_DB_PATH"))
     return render_template(
-        "locations.html", locations=loc_list, zones=zones,
+        "locations.html", locations=loc_list, zones=zones, standard_zones=standard_zones,
         racks=racks, floors=floors, boxes=boxes,
         storage_warning=storage_warning, dimension_settings=dimension_settings,
     )
@@ -176,6 +175,18 @@ def api_locations_zones():
     if zone_val in zones:
         conn.close()
         return jsonify({"success": False, "message": f"{zone_val}구역은 이미 등록되어 있습니다."}), 409
+
+    if zone_val in {"S", "SS"}:
+        zones.append(zone_val)
+        with conn:
+            conn.execute(
+                "INSERT INTO app_meta (key, value) VALUES ('warehouse_zones', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (json.dumps(sorted(set(zones)), ensure_ascii=False),),
+            )
+        conn.close()
+        return jsonify({"success": True, "count": 0, "zone": zone_val,
+                        "message": f"{zone_val} 박스 전용 열을 등록했습니다. 박스 전용 관리에서 번호를 추가하세요."})
 
     dimensions = get_location_dimension_settings(conn)
     existing = conn.execute("SELECT code FROM locations WHERE code LIKE '%-%'").fetchall()
@@ -816,11 +827,13 @@ def api_locations_add():
         code = custom_code
         if custom_name:
             name = custom_name
-            zone = custom_code.split("-")[0] + "열" if "-" in custom_code else "기타"
+            zone = f"{database.location_zone_code(custom_code)}열" if "-" in custom_code else "기타"
         else:
             name, zone = database.parse_location_name(code)
     else:
         zone_val = str(data.get("zone", "A")).strip().upper()
+        if zone_val in {"S", "SS"}:
+            return jsonify({"success": False, "message": "S/SS는 박스 전용 열입니다. S/SS 박스 전용 관리에서 추가해주세요."}), 400
         rack_val = str(data.get("rack", "1")).strip()
         floor_val = str(data.get("floor", "1")).strip()
         box_val = str(data.get("box", "1")).strip()
@@ -853,6 +866,71 @@ def api_locations_add():
     except Exception as e:
         conn.close()
         return jsonify({"success": False, "message": str(e)}), 400
+
+@app.route("/api/locations/box_only", methods=["POST"])
+def api_locations_box_only():
+    """S/SS 전용 박스 코드를 추가하거나 그룹 단위로 생성/삭제합니다."""
+    data = request.json or {}
+    aisle = str(data.get("zone", "")).strip().upper()
+    action = str(data.get("action", "add")).strip().lower()
+    group = str(data.get("group", "")).strip()
+    box = str(data.get("box", "")).strip()
+    if aisle not in {"S", "SS"}:
+        return jsonify({"success": False, "message": "S 또는 SS 박스 전용 열을 선택해주세요."}), 400
+    if not group.isdigit() or not 1 <= int(group) <= 999:
+        return jsonify({"success": False, "message": "박스 구분 번호는 1~999 사이 숫자로 입력해주세요."}), 400
+    group = str(int(group))
+
+    if action in {"add", "delete_box"}:
+        if not box.isdigit() or not 1 <= int(box) <= 999:
+            return jsonify({"success": False, "message": "박스 번호는 1~999 사이 숫자로 입력해주세요."}), 400
+        box = str(int(box))
+        code = f"{aisle}{group}-{box}"
+        if action == "add":
+            name, zone_name = database.parse_location_name(code)
+            conn = database.get_connection()
+            with conn:
+                cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)", (code, name, zone_name))
+            conn.close()
+            if not cur.rowcount:
+                return jsonify({"success": False, "message": f"{code} 자리가 이미 등록되어 있습니다."}), 409
+            return jsonify({"success": True, "count": 1, "message": f"{code} 박스 자리를 추가했습니다."})
+        codes = [code]
+        if action == "delete_box":
+            conn = database.get_connection()
+    elif action in {"generate_group", "delete_group"}:
+        if action == "generate_group":
+            if not box.isdigit() or not 1 <= int(box) <= 999:
+                return jsonify({"success": False, "message": "박스 개수는 1~999 사이 숫자로 입력해주세요."}), 400
+            codes = [f"{aisle}{group}-{number}" for number in range(1, int(box) + 1)]
+            conn = database.get_connection()
+            count = 0
+            with conn:
+                for code in codes:
+                    name, zone_name = database.parse_location_name(code)
+                    cur = conn.execute("INSERT OR IGNORE INTO locations (code, name, zone) VALUES (?, ?, ?)", (code, name, zone_name))
+                    count += cur.rowcount
+            conn.close()
+            return jsonify({"success": True, "count": count, "message": f"{aisle}{group} 박스 구분에 {count}개 자리를 생성했습니다."})
+        conn = database.get_connection()
+        codes = [row["code"] for row in conn.execute("SELECT code FROM locations").fetchall()
+                 if re.fullmatch(rf"{re.escape(aisle)}{re.escape(group)}-\d+", row["code"])]
+    else:
+        return jsonify({"success": False, "message": "지원하지 않는 작업입니다."}), 400
+
+    if not codes:
+        conn.close()
+        return jsonify({"success": True, "count": 0, "message": "삭제할 자리가 없습니다."})
+    placeholders = ",".join("?" for _ in codes)
+    assigned = conn.execute(f"SELECT COUNT(*) FROM items WHERE location_code IN ({placeholders})", codes).fetchone()[0]
+    if assigned:
+        conn.close()
+        return jsonify({"success": False, "message": f"선택한 S/SS 장소에 재고 {assigned}건이 연결되어 있어 삭제할 수 없습니다."}), 409
+    with conn:
+        cur = conn.execute(f"DELETE FROM locations WHERE code IN ({placeholders})", codes)
+    conn.close()
+    return jsonify({"success": True, "count": cur.rowcount, "message": f"{aisle}{group} 박스 자리 {cur.rowcount}개를 삭제했습니다."})
+
 
 @app.route("/api/locations/delete", methods=["POST"])
 def api_locations_delete():
@@ -914,7 +992,7 @@ def api_locations_generate_rack():
     with conn:
         for z in target_zones:
             z_clean = str(z).strip().upper().replace("구역", "")
-            if not z_clean:
+            if not z_clean or z_clean in {"S", "SS"}:
                 continue
             for floor_num in floors:
                 for box_num in boxes:
@@ -937,7 +1015,9 @@ def api_locations_generate_zone():
     data = request.json or {}
     zone_val = str(data.get("zone", "")).strip().upper().replace("구역", "")
     if not re.fullmatch(r"[A-Z0-9]{1,5}", zone_val):
-        return jsonify({"success": False, "message": "구역 코드는 영문 대문자와 숫자 1~5자로 입력해주세요."}), 400
+        return jsonify({"success": False, "message": "열 기호는 영문 대문자와 숫자 1~5자로 입력해주세요."}), 400
+    if zone_val in {"S", "SS"}:
+        return jsonify({"success": False, "message": "S/SS는 박스 전용 열입니다. 박스 전용 관리에서 자리를 생성해주세요."}), 400
 
     include_rack = bool(data.get("include_rack", True))
     include_floor = bool(data.get("include_floor", True))
@@ -1023,7 +1103,7 @@ def api_locations_generate_floor():
     with conn:
         for z in target_zones:
             z_clean = str(z).strip().upper().replace("구역", "")
-            if not z_clean:
+            if not z_clean or z_clean in {"S", "SS"}:
                 continue
             for r in target_racks:
                 r_clean = str(r).strip()
@@ -1094,6 +1174,7 @@ def api_locations_generate_box():
         if (not requested_zones or zone in requested_zones)
         and (not dimensions["rack"] or not requested_racks or rack in requested_racks)
         and (not dimensions["floor"] or not requested_floors or floor in requested_floors)
+        and zone not in {"S", "SS"}
     }
 
     count = 0
@@ -1157,27 +1238,38 @@ def api_locations_delete_group():
             count = cur.rowcount
         msg = f"{label} 전체 {count}개 자리가 일괄 삭제되었습니다."
     elif del_type == "zone":
-        zone_clean = target.replace("구역", "")
+        zone_clean = target.replace("구역", "").replace("열", "")
         if not re.fullmatch(r"[A-Z0-9]{1,5}", zone_clean):
             conn.close()
-            return jsonify({"success": False, "message": "구역 코드는 영문 대문자와 숫자 1~5자로 입력해주세요."}), 400
-        assigned_count = conn.execute(
-            "SELECT COUNT(*) FROM items WHERE location_code LIKE ?", (f"{zone_clean}-%",)
-        ).fetchone()[0]
+            return jsonify({"success": False, "message": "열 기호는 영문 대문자와 숫자 1~5자로 입력해주세요."}), 400
+        all_codes = conn.execute("SELECT code FROM locations").fetchall()
+        zone_codes = [row["code"] for row in all_codes if database.location_zone_code(row["code"]) == zone_clean]
+        if zone_codes:
+            placeholders = ",".join("?" for _ in zone_codes)
+            assigned_count = conn.execute(
+                f"SELECT COUNT(*) FROM items WHERE location_code IN ({placeholders})", zone_codes
+            ).fetchone()[0]
+        else:
+            placeholders = ""
+            assigned_count = 0
         if assigned_count:
             conn.close()
-            return jsonify({"success": False, "message": f"{zone_clean}구역에 상품 {assigned_count}건이 연결되어 있습니다. 먼저 재고조회에서 다른 구역으로 이동해주세요."}), 409
+            return jsonify({"success": False, "message": f"{zone_clean}열에 상품 {assigned_count}건이 연결되어 있습니다. 먼저 재고조회에서 다른 열로 이동해주세요."}), 409
         with conn:
-            cur = conn.execute("DELETE FROM locations WHERE code LIKE ? OR zone = ?", (f"{zone_clean}-%", f"{zone_clean}구역"))
-            count = cur.rowcount
+            if zone_codes:
+                cur = conn.execute(f"DELETE FROM locations WHERE code IN ({placeholders})", zone_codes)
+                count = cur.rowcount
+                alias_placeholders = ",".join("?" for _ in zone_codes)
+                conn.execute(f"DELETE FROM location_aliases WHERE location_code IN ({alias_placeholders})", zone_codes)
+            else:
+                count = 0
             zones = [zone for zone in get_location_zones(conn) if zone != zone_clean]
             conn.execute(
                 "INSERT INTO app_meta (key, value) VALUES ('warehouse_zones', ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (json.dumps(zones, ensure_ascii=False),),
             )
-            conn.execute("DELETE FROM location_aliases WHERE alias_code LIKE ?", (f"{zone_clean}-%",))
-        msg = f"{zone_clean}구역 전체 {count}개 자리가 일괄 삭제되었습니다."
+        msg = f"{zone_clean}열 전체 {count}개 자리가 일괄 삭제되었습니다."
     else:
         conn.close()
         return jsonify({"success": False, "message": "알 수 없는 삭제 형식입니다."}), 400
