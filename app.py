@@ -583,7 +583,7 @@ def inventory_audit_result(conn, audit_id):
     ).fetchall()
     expected = {row["item_number"]: row["location_code"] for row in expected_rows}
     latest_scans = conn.execute("""
-        SELECT s.item_number, s.location_code
+        SELECT s.item_number, s.location_code, s.worker, s.scanned_at
         FROM inventory_audit_scans s
         JOIN (
             SELECT item_number, MAX(id) AS latest_id
@@ -591,6 +591,8 @@ def inventory_audit_result(conn, audit_id):
         ) latest ON latest.latest_id = s.id
     """, (audit_id,)).fetchall()
     scanned = {row["item_number"]: row["location_code"] for row in latest_scans}
+    scanned_items = [dict(row) for row in latest_scans]
+    scanned_items.sort(key=lambda row: (row["scanned_at"], row["item_number"]))
 
     results = []
     counts = {"정상": 0, "자리불일치": 0, "미스캔": 0, "추가발견": 0}
@@ -625,6 +627,7 @@ def inventory_audit_result(conn, audit_id):
         "audit": dict(audit),
         "expected_count": len(expected),
         "scanned_count": len(scanned),
+        "scanned_items": scanned_items,
         "counts": counts,
         "results": results,
     }
@@ -639,6 +642,20 @@ def api_audit_active():
         LEFT JOIN inventory_audit_expected e ON e.audit_id = a.audit_id
         WHERE a.status = '진행중'
         GROUP BY a.audit_id
+        ORDER BY a.started_at DESC
+    """).fetchall()
+    conn.close()
+    return jsonify({"success": True, "audits": [dict(row) for row in audits]})
+
+
+@app.route("/api/audit/list", methods=["GET"])
+def api_audit_list():
+    conn = database.get_connection()
+    audits = conn.execute("""
+        SELECT a.audit_id, a.worker, a.status, a.started_at, a.ended_at,
+               (SELECT COUNT(*) FROM inventory_audit_expected e WHERE e.audit_id = a.audit_id) AS expected_count,
+               (SELECT COUNT(DISTINCT s.item_number) FROM inventory_audit_scans s WHERE s.audit_id = a.audit_id) AS scanned_count
+        FROM inventory_audits a
         ORDER BY a.started_at DESC
     """).fetchall()
     conn.close()
@@ -719,9 +736,11 @@ def api_audit_scan():
     scanned_count = conn.execute(
         "SELECT COUNT(DISTINCT item_number) FROM inventory_audit_scans WHERE audit_id = ?", (audit_id,)
     ).fetchone()[0]
+    scan_items = [{"item_number": item_number, "location_code": current_location,
+                   "worker": worker, "scanned_at": now_str} for item_number in numbers]
     conn.close()
     return jsonify({"success": True, "type": "items", "numbers": numbers, "count": len(numbers),
-                    "scanned_count": scanned_count, "location_code": current_location,
+                    "scanned_count": scanned_count, "scanned_items": scan_items, "location_code": current_location,
                     "message": f"{len(numbers)}건 스캔 기록 완료 ({current_location})"})
 
 
