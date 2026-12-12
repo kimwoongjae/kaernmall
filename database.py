@@ -40,6 +40,26 @@ def parse_location_name(code):
 
     return code_clean, "기타"
 
+def display_location_code(code):
+    """Show A-1-1-0 as A1-1 and omit the trailing zero box segment."""
+    code_clean = str(code or "").strip().upper()
+    match = re.fullmatch(r"([A-Z0-9]+)-(\d+)-(\d+)-(\d+)", code_clean)
+    if match:
+        aisle, rack, floor, box = match.groups()
+        display = f"{aisle}{int(rack)}-{int(floor)}"
+        if int(box) != 0:
+            display += f"-{int(box)}"
+        return display
+    match = re.fullmatch(r"([A-Z0-9]+)-(\d{3,4})", code_clean)
+    if match:
+        digits = match.group(2)[-3:]
+        display = f"{match.group(1)}{int(digits[0])}-{int(digits[1])}"
+        if int(digits[2]) != 0:
+            display += f"-{int(digits[2])}"
+        return display
+    return code_clean
+
+
 def get_connection():
     conn = sqlite3.connect(DB_PATH, timeout=10.0)
     conn.execute("PRAGMA journal_mode=WAL")

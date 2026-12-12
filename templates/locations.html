@@ -169,7 +169,7 @@
         </div>
         <div class="input-group input-group-sm">
             <span class="input-group-text"><i class="bi bi-search"></i></span>
-            <input type="text" id="locSearchInput" class="form-control" placeholder="장소 코드 직접 검색 (예: A-1-1-1, B-3-2-0)..." oninput="applyFilters()">
+            <input type="text" id="locSearchInput" class="form-control" placeholder="장소 코드 직접 검색 (예: A1-1-1, B3-2)..." oninput="applyFilters()">
             <span class="input-group-text text-muted" id="displayCountBadge">표시: {{ locations|length }}곳</span>
         </div>
     </div>
@@ -187,7 +187,7 @@
             {% set loc_floor = loc_num[-2] if loc_num|length >= 3 else '' %}
             {% set loc_box = loc_num[-1] if loc_num|length >= 3 else '' %}
         {% endif %}
-        <div class="col-6 col-md-4 col-lg-3 loc-card-item" data-code="{{ loc.code }}" data-zone="{{ loc_zone }}" data-rack="{{ loc_rack }}" data-floor="{{ loc_floor }}" data-box="{{ loc_box }}">
+        <div class="col-6 col-md-4 col-lg-3 loc-card-item" data-code="{{ loc.code }}" data-display-code="{{ display_location_code(loc.code) }}" data-zone="{{ loc_zone }}" data-rack="{{ loc_rack }}" data-floor="{{ loc_floor }}" data-box="{{ loc_box }}">
             <div class="card p-2 shadow-sm h-100 position-relative border">
                 <div class="d-flex justify-content-between align-items-center mb-1">
                     <span class="badge bg-secondary" style="font-size: 0.7rem;">{{ loc.zone }}</span>
@@ -202,10 +202,10 @@
                 </div>
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
-                        <h3 class="fw-black text-primary mb-0" style="letter-spacing: -0.5px;">{{ loc.code }}</h3>
+                        <h3 class="fw-black text-primary mb-0" style="letter-spacing: -0.5px;">{{ display_location_code(loc.code) }}</h3>
                         <small class="text-dark fw-bold d-block" style="font-size: 0.78rem;">{{ loc.name }}</small>
                     </div>
-                    <img src="/qr/LOC:{{ loc.code }}" alt="QR" loading="lazy" decoding="async" style="width: 55px; height: 55px;" class="border p-1 rounded bg-white">
+                    <img src="/qr/LOC:{{ display_location_code(loc.code) }}" alt="QR" loading="lazy" decoding="async" style="width: 55px; height: 55px;" class="border p-1 rounded bg-white">
                 </div>
             </div>
         </div>
@@ -737,6 +737,7 @@
 
     function matchesLocationFilters(card, query) {
         const code = (card.dataset.code || '').toUpperCase();
+        const displayCode = (card.dataset.displayCode || '').toUpperCase();
         const values = {
             zone: (card.dataset.zone || '').replace(/구역$/, ''),
             rack: card.dataset.rack || '',
@@ -746,7 +747,7 @@
         const dimensionsMatch = Object.entries(locationFilters).every(([dimension, selected]) =>
             selected.size === 0 || selected.has(values[dimension])
         );
-        return dimensionsMatch && (!query || code.includes(query));
+        return dimensionsMatch && (!query || code.includes(query) || displayCode.includes(query));
     }
 
     function applyFilters() {
@@ -777,7 +778,8 @@
         let count = 0;
 
         visibleCards.forEach(card => {
-            const code = card.dataset.code ? card.dataset.code.toUpperCase() : '';
+            const rawCode = card.dataset.code ? card.dataset.code.toUpperCase() : '';
+            const code = card.dataset.displayCode ? card.dataset.displayCode.toUpperCase() : formatLocationCode(rawCode);
             if (matchesLocationFilters(card, query)) {
                 const nameElem = card.querySelector('small');
                 const name = nameElem ? nameElem.innerText.trim() : '';
@@ -828,7 +830,7 @@
         const box = dimensionSettings.box ? (document.getElementById('selBox')?.value ?? '1') : '0';
 
         const code = `${zone}-${rack}-${floor}-${box}`;
-        document.getElementById('previewCode').innerText = code;
+        document.getElementById('previewCode').innerText = formatLocationCode(code);
 
         let name = `${zone}열`;
         if (dimensionSettings.rack) name += ` ${rack}번 단스`;
@@ -1265,19 +1267,20 @@
 
     // 단건 인쇄 (A4용 가로 6cm x 세로 2cm)
     function printSingleLabel(code, name) {
+        const displayCode = formatLocationCode(code);
         const printArea = document.getElementById('printArea');
         printArea.innerHTML = `
             <div class="location-label-card">
                 <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-right: 2mm; overflow: hidden;">
                     <div style="font-size: 13pt; font-weight: 900; line-height: 1; color: #000; letter-spacing: -0.5px; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
-                        ${code}
+                        ${formatLocationCode(code)}
                     </div>
                     <div style="font-size: 7.5pt; font-weight: 700; color: #222; margin-top: 1mm; line-height: 1.1; white-space: nowrap; font-family: 'Malgun Gothic', sans-serif;">
                         ${name || ''}
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                    <img src="/qr/LOC:${code}" alt="QR" style="width: 17mm; height: 17mm; object-fit: contain; display: block;">
+                    <img src="/qr/LOC:${displayCode}" alt="QR" style="width: 17mm; height: 17mm; object-fit: contain; display: block;">
                 </div>
             </div>
         `;

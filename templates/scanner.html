@@ -101,7 +101,7 @@
     </div>
     <div class="d-flex justify-content-between align-items-center bg-white bg-opacity-10 p-2 rounded">
         <div>
-            <h3 class="mb-1 fw-black text-white" id="activeLocCode" style="letter-spacing: -0.5px;">A-1-1-0</h3>
+            <h3 class="mb-1 fw-black text-white" id="activeLocCode" style="letter-spacing: -0.5px;">A1-1</h3>
             <div class="fs-5 fw-bold text-warning" id="activeLocName">A열 1번 단스 1층</div>
         </div>
         <div class="text-end">
@@ -262,14 +262,14 @@
             if (data.success) {
                 playBeep('success');
                 vibrate([120, 60, 120]);
-                hintEl.innerHTML = `<span class="text-success fw-bold">✅ ${custName} (${itemNum}) ➡️ [${currentLocation}] 저장 완료!</span>`;
+                hintEl.innerHTML = `<span class="text-success fw-bold">✅ ${custName} (${itemNum}) ➡️ [${formatLocationCode(currentLocation)}] 저장 완료!</span>`;
                 numInput.value = '';
                 custInput.value = '';
                 numInput.focus();
 
                 addFeedItem({
                     title: `✅ ${data.customer || custName} (접수번호: ${itemNum})`,
-                    sub: `보관장소: <strong>[ ${currentLocation} ]</strong> | 작업자: ${currentWorker}`,
+                    sub: `보관장소: <strong>[ ${formatLocationCode(currentLocation)} ]</strong> | 작업자: ${currentWorker}`,
                     badge: '저장완료',
                     badgeClass: 'bg-success',
                     time: new Date().toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false })
@@ -348,7 +348,7 @@
                     items.forEach(it => {
                         addFeedItem({
                             title: `✅ ${it.customer_name} (접수번호: ${it.item_number})`,
-                            sub: `보관장소: <strong>[ ${it.location_code} ]</strong> | 상태: ${it.status} | 작업자: ${it.worker || '-'}`,
+                            sub: `보관장소: <strong>[ ${formatLocationCode(it.location_code)} ]</strong> | 상태: ${it.status} | 작업자: ${it.worker || '-'}`,
                             badge: `${it.status}`,
                             badgeClass: it.status === '보관중' ? 'bg-success' : 'bg-secondary',
                             time: it.updated_at ? it.updated_at.substring(11, 19) : ''
@@ -491,12 +491,12 @@
                     currentLocation = data.location_code;
                     currentLocationName = data.location_name;
 
-                    document.getElementById('activeLocCode').innerText = currentLocation;
+                    document.getElementById('activeLocCode').innerText = formatLocationCode(currentLocation);
                     document.getElementById('activeLocName').innerText = currentLocationName;
                     document.getElementById('activeLocCard').style.display = 'block';
 
                     addFeedItem({
-                        title: `📍 장소 인식 ➡️ [ ${currentLocation} ]`,
+                        title: `📍 장소 인식 ➡️ [ ${formatLocationCode(currentLocation)} ]`,
                         sub: currentLocationName,
                         badge: '장소인식',
                         badgeClass: 'bg-primary',
@@ -526,7 +526,7 @@
                     let numListStr = data.items.map(it => it.item_number).join(', ');
                     addFeedItem({
                         title: `✅ ${data.customer} (접수번호: ${numListStr})`,
-                        sub: `보관장소: <strong>[ ${savedLoc} ]</strong> | 총 ${data.count}건 | 작업자: ${currentWorker}`,
+                        sub: `보관장소: <strong>[ ${formatLocationCode(savedLoc)} ]</strong> | 총 ${data.count}건 | 작업자: ${currentWorker}`,
                         badge: `${data.count}건 저장완료`,
                         badgeClass: 'bg-success',
                         time: new Date().toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false })
@@ -534,7 +534,7 @@
 
                     // 저장된 장소 정보를 녹색 카드로 표시 (어떤 모드든 먼저 보여줌)
                     if (savedLoc) {
-                        document.getElementById('activeLocCode').innerText = savedLoc;
+                        document.getElementById('activeLocCode').innerText = formatLocationCode(savedLoc);
                         document.getElementById('activeLocName').innerText = savedLocName;
                         document.getElementById('activeLocCard').style.display = 'block';
                     }

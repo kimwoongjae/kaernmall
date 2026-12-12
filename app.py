@@ -13,6 +13,7 @@ import database
 
 app = Flask(__name__)
 database.init_db()
+app.jinja_env.globals["display_location_code"] = database.display_location_code
 
 LOCATION_DIMENSION_DEFAULTS = {"rack": True, "floor": True, "box": True}
 
@@ -260,7 +261,18 @@ def is_location_qr(text, conn):
     if alias:
         return True, alias["location_code"]
 
-    # 구역-숫자 패턴 검사 (A-110, B-321, C-611 등)
+    # 인쇄된 축약 코드(A1-1-2)는 등록된 정식 코드로 해석합니다.
+    if re.fullmatch(r"[A-Z0-9]+\d+-\d+(?:-\d+)?", cleaned):
+        compact_matches = [
+            item["code"] for item in conn.execute("SELECT code FROM locations").fetchall()
+            if database.display_location_code(item["code"]) == cleaned
+        ]
+        if len(compact_matches) == 1:
+            return True, compact_matches[0]
+        if len(compact_matches) > 1:
+            return False, ""
+
+    # 정식 코드 및 예전 압축형 코드를 인식합니다.
     if re.fullmatch(r'[A-Z0-9]+-\d+-\d+-\d+', cleaned) or re.fullmatch(r'[A-Z0-9]+-\d{3,4}', cleaned):
         return True, cleaned
 
