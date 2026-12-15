@@ -8,6 +8,7 @@ from functools import lru_cache
 from flask import Flask, render_template, request, jsonify, send_file, redirect, url_for
 import qrcode
 from PIL import Image
+from openpyxl import Workbook, load_workbook
 
 import database
 
@@ -121,6 +122,94 @@ def inventory():
 @app.route("/audit")
 def inventory_audit():
     return render_template("audit.html")
+
+@app.route("/outbound-ready")
+def outbound_ready():
+    return render_template("outbound_ready.html")
+
+@app.route("/api/outbound-ready", methods=["GET", "POST"])
+def api_outbound_ready():
+    conn = database.get_connection()
+    try:
+        if request.method == "GET":
+            rows = conn.execute(
+                "SELECT group_number, updated_at FROM outbound_ready ORDER BY updated_at DESC, group_number"
+            ).fetchall()
+            return jsonify({"items": [dict(row) for row in rows], "count": len(rows)})
+
+        data = request.get_json(silent=True) or {}
+        group_number = str(data.get("group_number", "")).strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", group_number):
+            return jsonify({"error": "그룹번호는 영문, 숫자, 하이픈만 입력할 수 있습니다."}), 400
+        updated_at = database.local_now_str()
+        conn.execute(
+            "INSERT INTO outbound_ready (group_number, updated_at) VALUES (?, ?) "
+            "ON CONFLICT(group_number) DO UPDATE SET updated_at = excluded.updated_at",
+            (group_number, updated_at),
+        )
+        conn.commit()
+        return jsonify({"group_number": group_number, "updated_at": updated_at})
+    finally:
+        conn.close()
+
+@app.route("/api/outbound-ready/download")
+def download_outbound_ready():
+    conn = database.get_connection()
+    rows = conn.execute(
+        "SELECT group_number, updated_at FROM outbound_ready ORDER BY updated_at DESC, group_number"
+    ).fetchall()
+    conn.close()
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "출고대기"
+    sheet.append(["그룹번호", "처리일시(한국)"])
+    for row in rows:
+        sheet.append([row["group_number"], row["updated_at"]])
+    sheet.column_dimensions["A"].width = 22
+    sheet.column_dimensions["B"].width = 24
+    output = io.BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    return send_file(output, as_attachment=True, download_name="카에루몰_출고대기.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+@app.route("/api/outbound-ready/upload", methods=["POST"])
+def upload_outbound_ready():
+    uploaded = request.files.get("file")
+    if not uploaded or not uploaded.filename.lower().endswith(".xlsx"):
+        return jsonify({"error": "그룹번호가 들어 있는 .xlsx 파일을 선택해주세요."}), 400
+    try:
+        workbook = load_workbook(uploaded, read_only=True, data_only=True)
+        sheet = workbook.active
+        values = [row[0] for row in sheet.iter_rows(min_col=1, max_col=1, values_only=True)]
+        workbook.close()
+    except Exception as exc:
+        return jsonify({"error": f"엑셀을 읽지 못했습니다: {exc}"}), 400
+
+    groups = []
+    for value in values:
+        group = str(value).strip() if value is not None else ""
+        if not group or group.lower() in {"그룹번호", "group", "group_number"}:
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", group):
+            return jsonify({"error": f"올바르지 않은 그룹번호가 있습니다: {group}"}), 400
+        groups.append(group)
+    groups = list(dict.fromkeys(groups))
+    if not groups:
+        return jsonify({"error": "엑셀 첫 번째 열에서 그룹번호를 찾지 못했습니다."}), 400
+
+    updated_at = database.local_now_str()
+    conn = database.get_connection()
+    try:
+        conn.executemany(
+            "INSERT INTO outbound_ready (group_number, updated_at) VALUES (?, ?) "
+            "ON CONFLICT(group_number) DO UPDATE SET updated_at = excluded.updated_at",
+            [(group, updated_at) for group in groups],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"updated": len(groups), "updated_at": updated_at})
 
 @app.route("/locations")
 def locations():

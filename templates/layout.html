@@ -94,6 +94,10 @@
             <i class="bi bi-clipboard2-check"></i>
             <span>재고파악</span>
         </a>
+        <a href="/outbound-ready" class="{% if request.path == '/outbound-ready' %}active{% endif %}">
+            <i class="bi bi-box-arrow-up"></i>
+            <span>출고대기</span>
+        </a>
         <a href="/locations" class="{% if request.path == '/locations' %}active{% endif %}">
             <i class="bi bi-grid-3x3-gap-fill"></i>
             <span>자리/QR 인쇄</span>

@@ -1,0 +1,78 @@
+{% extends "layout.html" %}
+{% block title %}출고대기 - 카에루몰 창고{% endblock %}
+{% block content %}
+<div class="card p-3 mb-3">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0 fw-bold"><i class="bi bi-box-arrow-up text-primary"></i> 출고대기</h4>
+    <span class="badge bg-primary fs-6" id="outboundCount">0건</span>
+  </div>
+  <p class="text-muted mb-3">그룹번호는 무게 입력과 승인이 완료되면 자동 등록됩니다. 엑셀 업로드 시 등록 시각이 한국시간으로 갱신됩니다.</p>
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-success" href="/api/outbound-ready/download"><i class="bi bi-download"></i> 전체 엑셀 다운로드</a>
+    <label class="btn btn-outline-primary mb-0" for="outboundExcel"><i class="bi bi-upload"></i> 엑셀 업로드</label>
+    <input class="d-none" id="outboundExcel" type="file" accept=".xlsx">
+    <button class="btn btn-outline-secondary" onclick="loadOutboundReady()"><i class="bi bi-arrow-clockwise"></i> 새로고침</button>
+  </div>
+  <div id="uploadMessage" class="small mt-2"></div>
+</div>
+<div class="card overflow-hidden">
+  <div class="table-responsive">
+    <table class="table table-striped table-hover align-middle mb-0">
+      <thead class="table-dark"><tr><th>그룹번호</th><th>처리일시 (한국시간)</th></tr></thead>
+      <tbody id="outboundRows"><tr><td colspan="2" class="text-center text-muted py-4">불러오는 중...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadOutboundReady() {
+  const body = document.getElementById('outboundRows');
+  try {
+    const response = await fetch('/api/outbound-ready');
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || '목록 조회 실패');
+    document.getElementById('outboundCount').textContent = `${data.count}건`;
+    if (!data.items.length) {
+      body.innerHTML = '<tr><td colspan="2" class="text-center text-muted py-4">출고대기 그룹번호가 없습니다.</td></tr>';
+      return;
+    }
+    body.replaceChildren(...data.items.map(item => {
+      const row = document.createElement('tr');
+      const groupCell = document.createElement('td');
+      groupCell.className = 'fw-bold fs-5';
+      groupCell.textContent = item.group_number;
+      const dateCell = document.createElement('td');
+      dateCell.textContent = item.updated_at;
+      row.append(groupCell, dateCell);
+      return row;
+    }));
+  } catch (error) {
+    body.innerHTML = `<tr><td colspan="2" class="text-center text-danger py-4">${error.message}</td></tr>`;
+  }
+}
+document.getElementById('outboundExcel').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const message = document.getElementById('uploadMessage');
+  const form = new FormData();
+  form.append('file', file);
+  message.className = 'small mt-2 text-muted';
+  message.textContent = '업로드 중...';
+  try {
+    const response = await fetch('/api/outbound-ready/upload', { method: 'POST', body: form });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || '업로드 실패');
+    message.className = 'small mt-2 text-success';
+    message.textContent = `${data.updated}개 그룹번호를 ${data.updated_at} (한국시간)으로 갱신했습니다.`;
+    await loadOutboundReady();
+  } catch (error) {
+    message.className = 'small mt-2 text-danger';
+    message.textContent = error.message;
+  } finally {
+    event.target.value = '';
+  }
+});
+loadOutboundReady();
+</script>
+{% endblock %}

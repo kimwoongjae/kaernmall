@@ -187,6 +187,13 @@ def init_db():
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_inventory_audit_scans_audit_item ON inventory_audit_scans(audit_id, item_number, id)")
 
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS outbound_ready (
+                group_number TEXT PRIMARY KEY,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
         # 기존 4자리(1000번대 포함) 코드를 3자리로 옮깁니다.
         # 원래 QR 라벨을 계속 스캔할 수 있도록 예전 코드는 별칭으로 남깁니다.
         migrated = conn.execute(
