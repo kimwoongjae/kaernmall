@@ -1,0 +1,60 @@
+{% extends "layout.html" %}
+{% block title %}국제배송요청 - 카에루몰 창고 시스템{% endblock %}
+{% block head %}
+<style>
+    .shipping-table-wrap { max-height: calc(100vh - 310px); overflow:auto; }
+    .shipping-table { white-space:nowrap; font-size:.85rem; }
+    .shipping-table th { position:sticky; top:0; z-index:1; background:#212529; color:#fff; }
+    .shipping-search { max-width:480px; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="card p-3 p-md-4 mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h1 class="h4 fw-bold mb-0"><i class="bi bi-globe-asia-australia text-primary me-2"></i>국제배송요청</h1>
+        {% if upload %}<span class="badge text-bg-primary">{{ upload['row_count']|int }}건</span>{% endif %}
+    </div>
+    <p class="text-muted mb-3">탭으로 구분된 원본 TXT를 올리면 열과 행 순서를 유지해 목록으로 표시합니다. 새 파일을 올리면 이전 목록을 새 파일 내용으로 교체합니다.</p>
+    {% if upload_error %}<div class="alert alert-danger py-2">{{ upload_error }}</div>{% endif %}
+    <form action="/international-shipping/upload" method="post" enctype="multipart/form-data" class="d-flex flex-wrap align-items-center gap-2">
+        <input class="form-control" style="max-width:360px" type="file" name="file" accept=".txt,text/plain" required>
+        <button class="btn btn-primary fw-bold" type="submit"><i class="bi bi-upload me-1"></i>TXT 업로드</button>
+        {% if upload %}<a class="btn btn-outline-secondary" href="/international-shipping/download"><i class="bi bi-download me-1"></i>원본 다운로드</a>{% endif %}
+    </form>
+    {% if upload %}<div class="small text-muted mt-2">현재 파일: {{ upload['filename'] }} · 업로드: {{ upload['uploaded_at'] }} · {{ upload['row_count']|int }}건</div>{% endif %}
+</div>
+
+{% if headers %}
+<div class="card p-3 mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="fw-bold">파일 목록 <span class="text-muted">({{ rows|length }}건)</span></div>
+        <input id="shippingSearch" class="form-control shipping-search" type="search" placeholder="목록에서 검색">
+    </div>
+</div>
+<div class="card p-2">
+    <div class="shipping-table-wrap">
+        <table class="table table-bordered table-hover table-sm align-middle shipping-table mb-0" id="shippingTable">
+            <thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+            <tbody>
+            {% for row in rows %}
+                <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+<script>
+document.getElementById('shippingSearch').addEventListener('input', function () {
+    const query = this.value.trim().toLocaleLowerCase();
+    document.querySelectorAll('#shippingTable tbody tr').forEach(row => {
+        row.hidden = query && !row.textContent.toLocaleLowerCase().includes(query);
+    });
+});
+</script>
+{% else %}
+<div class="card p-5 text-center text-muted">
+    <i class="bi bi-file-earmark-text fs-1 mb-2"></i>
+    국제배송요청 TXT 파일을 업로드하면 원본의 전체 열과 목록이 여기에 표시됩니다.
+</div>
+{% endif %}
+{% endblock %}

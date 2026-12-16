@@ -1,6 +1,8 @@
 import os
 import re
 import io
+import csv
+import sqlite3
 import uuid
 import json
 import socket
@@ -126,6 +128,70 @@ def inventory_audit():
 @app.route("/outbound-ready")
 def outbound_ready():
     return render_template("outbound_ready.html")
+
+@app.route("/international-shipping")
+def international_shipping():
+    conn = database.get_connection()
+    saved = conn.execute(
+        "SELECT filename, content, uploaded_at, row_count FROM international_shipping_upload WHERE id = 1"
+    ).fetchone()
+    conn.close()
+    headers, rows = [], []
+    if saved:
+        try:
+            text = bytes(saved["content"]).decode("utf-8-sig")
+            parsed = list(csv.reader(io.StringIO(text, newline=""), delimiter="\t", quotechar='"', strict=True))
+            if parsed:
+                headers = parsed[0]
+                rows = [row for row in parsed[1:] if any(cell.strip() for cell in row)]
+        except (UnicodeDecodeError, csv.Error):
+            headers, rows = [], []
+    return render_template(
+        "international_shipping.html", headers=headers, rows=rows,
+        upload=saved, upload_error=request.args.get("error", ""),
+    )
+
+@app.route("/international-shipping/upload", methods=["POST"])
+def upload_international_shipping():
+    uploaded = request.files.get("file")
+    if not uploaded or not uploaded.filename or not uploaded.filename.lower().endswith(".txt"):
+        return redirect(url_for("international_shipping", error="txt 파일을 선택해주세요."))
+    content = uploaded.read()
+    try:
+        text = content.decode("utf-8-sig")
+        parsed = list(csv.reader(io.StringIO(text, newline=""), delimiter="\t", quotechar='"', strict=True))
+    except (UnicodeDecodeError, csv.Error):
+        return redirect(url_for("international_shipping", error="UTF-8 탭 구분 텍스트 파일을 읽지 못했습니다."))
+    if len(parsed) < 2 or not parsed[0] or not any(header.strip() == "고유번호" for header in parsed[0]):
+        return redirect(url_for("international_shipping", error="파일 형식이 맞지 않습니다. 첫 행에 고유번호 등 원본 제목 행이 있어야 합니다."))
+    width = len(parsed[0])
+    malformed = next((index for index, row in enumerate(parsed[1:], start=2)
+                      if any(cell.strip() for cell in row) and len(row) != width), None)
+    if malformed:
+        return redirect(url_for("international_shipping", error=f"{malformed}번째 줄의 열 수가 제목 행과 다릅니다. 파일을 확인해주세요."))
+    row_count = sum(1 for row in parsed[1:] if any(cell.strip() for cell in row))
+    conn = database.get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO international_shipping_upload (id, filename, content, uploaded_at, row_count) "
+            "VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+            "filename=excluded.filename, content=excluded.content, uploaded_at=excluded.uploaded_at, row_count=excluded.row_count",
+            (uploaded.filename, sqlite3.Binary(content), database.local_now_str(), row_count),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return redirect(url_for("international_shipping"))
+
+@app.route("/international-shipping/download")
+def download_international_shipping():
+    conn = database.get_connection()
+    saved = conn.execute("SELECT filename, content FROM international_shipping_upload WHERE id = 1").fetchone()
+    conn.close()
+    if not saved:
+        return redirect(url_for("international_shipping", error="저장된 업로드 파일이 없습니다."))
+    return send_file(io.BytesIO(bytes(saved["content"])), as_attachment=True,
+                     download_name=saved["filename"], mimetype="text/plain; charset=utf-8")
 
 @app.route("/api/outbound-ready", methods=["GET", "POST"])
 def api_outbound_ready():

@@ -98,6 +98,10 @@
             <i class="bi bi-box-arrow-up"></i>
             <span>출고대기</span>
         </a>
+        <a href="/international-shipping" class="{% if request.path.startswith('/international-shipping') %}active{% endif %}">
+            <i class="bi bi-globe-asia-australia"></i>
+            <span>국제배송요청</span>
+        </a>
         <a href="/locations" class="{% if request.path == '/locations' %}active{% endif %}">
             <i class="bi bi-grid-3x3-gap-fill"></i>
             <span>자리/QR 인쇄</span>
