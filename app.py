@@ -149,6 +149,7 @@ def international_shipping():
     return render_template(
         "international_shipping.html", headers=headers, rows=rows,
         upload=saved, upload_error=request.args.get("error", ""),
+        upload_notice=request.args.get("notice", ""),
     )
 
 @app.route("/international-shipping/upload", methods=["POST"])
@@ -164,24 +165,71 @@ def upload_international_shipping():
         return redirect(url_for("international_shipping", error="UTF-8 탭 구분 텍스트 파일을 읽지 못했습니다."))
     if len(parsed) < 2 or not parsed[0] or not any(header.strip() == "고유번호" for header in parsed[0]):
         return redirect(url_for("international_shipping", error="파일 형식이 맞지 않습니다. 첫 행에 고유번호 등 원본 제목 행이 있어야 합니다."))
+    group_index = next((index for index, header in enumerate(parsed[0]) if header.strip() == "그룹"), None)
+    if group_index is None:
+        return redirect(url_for("international_shipping", error="그룹번호 기준으로 반영하려면 파일에 '그룹' 열이 있어야 합니다."))
     width = len(parsed[0])
     malformed = next((index for index, row in enumerate(parsed[1:], start=2)
                       if any(cell.strip() for cell in row) and len(row) != width), None)
     if malformed:
         return redirect(url_for("international_shipping", error=f"{malformed}번째 줄의 열 수가 제목 행과 다릅니다. 파일을 확인해주세요."))
-    row_count = sum(1 for row in parsed[1:] if any(cell.strip() for cell in row))
+    incoming_rows = [row for row in parsed[1:] if any(cell.strip() for cell in row)]
+    if any(not row[group_index].strip() for row in incoming_rows):
+        return redirect(url_for("international_shipping", error="그룹번호가 비어 있는 행이 있습니다. 파일을 확인해주세요."))
+
     conn = database.get_connection()
     try:
+        old = conn.execute("SELECT content FROM international_shipping_upload WHERE id = 1").fetchone()
+        merged_rows = []
+        updated_groups, new_groups = set(), set()
+        if old:
+            try:
+                old_text = bytes(old["content"]).decode("utf-8-sig")
+                old_parsed = list(csv.reader(io.StringIO(old_text, newline=""), delimiter="\t", quotechar='"', strict=True))
+            except (UnicodeDecodeError, csv.Error):
+                return redirect(url_for("international_shipping", error="기존 목록을 읽지 못해 업로드를 취소했습니다. 기존 데이터는 유지됩니다."))
+            if not old_parsed or old_parsed[0] != parsed[0]:
+                return redirect(url_for("international_shipping", error="새 파일의 제목 행이 기존 목록과 다릅니다. 같은 형식의 파일을 업로드해주세요."))
+            old_rows = [row for row in old_parsed[1:] if any(cell.strip() for cell in row)]
+            incoming_by_group = {}
+            for row in incoming_rows:
+                incoming_by_group.setdefault(row[group_index].strip(), []).append(row)
+            old_groups = {row[group_index].strip() for row in old_rows if len(row) > group_index and row[group_index].strip()}
+            updated_groups = old_groups & incoming_by_group.keys()
+            new_groups = incoming_by_group.keys() - old_groups
+            emitted_groups = set()
+            for row in old_rows:
+                group = row[group_index].strip() if len(row) > group_index else ""
+                if group in incoming_by_group:
+                    if group not in emitted_groups:
+                        merged_rows.extend(incoming_by_group[group])
+                        emitted_groups.add(group)
+                else:
+                    merged_rows.append(row)
+            for group, group_rows in incoming_by_group.items():
+                if group not in emitted_groups:
+                    merged_rows.extend(group_rows)
+            output = io.StringIO(newline="")
+            writer = csv.writer(output, delimiter="\t", quotechar='"', quoting=csv.QUOTE_MINIMAL, lineterminator="\n")
+            writer.writerow(parsed[0])
+            writer.writerows(merged_rows)
+            stored_content = output.getvalue().encode("utf-8")
+            notice = f"업로드 완료: 기존 그룹 {len(updated_groups)}개 업데이트, 새 그룹 {len(new_groups)}개 추가"
+        else:
+            merged_rows = incoming_rows
+            stored_content = content
+            notice = f"업로드 완료: {len({row[group_index].strip() for row in incoming_rows})}개 그룹 등록"
+        row_count = len(merged_rows)
         conn.execute(
             "INSERT INTO international_shipping_upload (id, filename, content, uploaded_at, row_count) "
             "VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
             "filename=excluded.filename, content=excluded.content, uploaded_at=excluded.uploaded_at, row_count=excluded.row_count",
-            (uploaded.filename, sqlite3.Binary(content), database.local_now_str(), row_count),
+            (uploaded.filename, sqlite3.Binary(stored_content), database.local_now_str(), row_count),
         )
         conn.commit()
     finally:
         conn.close()
-    return redirect(url_for("international_shipping"))
+    return redirect(url_for("international_shipping", notice=notice))
 
 @app.route("/international-shipping/download")
 def download_international_shipping():
