@@ -30,24 +30,41 @@
 </div>
 
 {% if headers %}
+<form id="shippingDeleteForm" action="/international-shipping/delete" method="post" onsubmit="return confirmSelectedShippingDelete()">
 <div class="card p-3 mb-3">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div class="fw-bold">파일 목록 <span class="text-muted">({{ rows|length }}건)</span></div>
-        <input id="shippingSearch" class="form-control shipping-search" type="search" placeholder="목록에서 검색">
+        <div class="d-flex flex-wrap align-items-center gap-3">
+            <label class="form-check mb-0 fw-bold">
+                <input class="form-check-input" type="checkbox" id="selectAllShippingRows" onchange="toggleAllShippingRows(this)">
+                전체 선택
+            </label>
+            <div class="fw-bold">파일 목록 <span class="text-muted">({{ rows|length }}건)</span></div>
+            <span class="small text-muted" id="selectedShippingCount">선택된 항목: 0건</span>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <input id="shippingSearch" class="form-control shipping-search" type="search" placeholder="목록에서 검색">
+            <button class="btn btn-outline-danger fw-bold" type="submit" id="deleteSelectedShippingRows" disabled>
+                <i class="bi bi-trash me-1"></i>선택 삭제
+            </button>
+        </div>
     </div>
 </div>
 <div class="card p-2">
     <div class="shipping-table-wrap">
         <table class="table table-bordered table-hover table-sm align-middle shipping-table mb-0" id="shippingTable">
-            <thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+            <thead><tr><th class="text-center">선택</th>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
             <tbody>
             {% for row in rows %}
-                <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+                <tr>
+                    <td class="text-center"><input class="form-check-input shipping-row-check" type="checkbox" name="row_index" value="{{ loop.index0 }}" onchange="updateShippingSelection()" aria-label="{{ loop.index }}번째 행 선택"></td>
+                    {% for cell in row %}<td>{{ cell }}</td>{% endfor %}
+                </tr>
             {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
+</form>
 <script>
 document.getElementById('shippingSearch').addEventListener('input', function () {
     const query = this.value.trim().toLocaleLowerCase();
@@ -55,6 +72,27 @@ document.getElementById('shippingSearch').addEventListener('input', function () 
         row.hidden = query && !row.textContent.toLocaleLowerCase().includes(query);
     });
 });
+function toggleAllShippingRows(master) {
+    document.querySelectorAll('.shipping-row-check').forEach(check => { check.checked = master.checked; });
+    updateShippingSelection();
+}
+function updateShippingSelection() {
+    const checks = [...document.querySelectorAll('.shipping-row-check')];
+    const selected = checks.filter(check => check.checked).length;
+    document.getElementById('selectedShippingCount').textContent = `선택된 항목: ${selected}건`;
+    document.getElementById('deleteSelectedShippingRows').disabled = selected === 0;
+    const master = document.getElementById('selectAllShippingRows');
+    master.checked = checks.length > 0 && selected === checks.length;
+    master.indeterminate = selected > 0 && selected < checks.length;
+}
+function confirmSelectedShippingDelete() {
+    const selected = document.querySelectorAll('.shipping-row-check:checked').length;
+    if (!selected) {
+        alert('삭제할 행을 선택해주세요.');
+        return false;
+    }
+    return confirm(`선택한 ${selected}건을 현재상태 목록에서 삭제할까요?`);
+}
 </script>
 {% else %}
 <div class="card p-5 text-center text-muted">

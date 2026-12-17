@@ -354,6 +354,54 @@ def upload_international_shipping():
         conn.close()
     return redirect(url_for("international_shipping", notice=notice))
 
+@app.route("/international-shipping/delete", methods=["POST"])
+def delete_international_shipping_rows():
+    selected_indices = set()
+    for value in request.form.getlist("row_index"):
+        try:
+            index = int(value)
+        except (TypeError, ValueError):
+            continue
+        if index >= 0:
+            selected_indices.add(index)
+    if not selected_indices:
+        return redirect(url_for("international_shipping", error="삭제할 행을 선택해주세요."))
+
+    conn = database.get_connection()
+    try:
+        saved = conn.execute(
+            "SELECT filename, content FROM international_shipping_upload WHERE id = 1"
+        ).fetchone()
+        if not saved:
+            return redirect(url_for("international_shipping", error="삭제할 업로드 목록이 없습니다."))
+        try:
+            text = bytes(saved["content"]).decode("utf-8-sig")
+            parsed = list(csv.reader(io.StringIO(text, newline=""), delimiter="\t", quotechar='"', strict=True))
+        except (UnicodeDecodeError, csv.Error):
+            return redirect(url_for("international_shipping", error="저장된 TXT 목록을 읽지 못했습니다."))
+        if not parsed:
+            return redirect(url_for("international_shipping", error="저장된 TXT 목록이 비어 있습니다."))
+
+        original_rows = [row for row in parsed[1:] if any(cell.strip() for cell in row)]
+        valid_indices = {index for index in selected_indices if index < len(original_rows)}
+        if not valid_indices:
+            return redirect(url_for("international_shipping", error="선택한 행을 찾지 못했습니다. 페이지를 새로고침해주세요."))
+
+        remaining_rows = [row for index, row in enumerate(original_rows) if index not in valid_indices]
+        output = io.StringIO(newline="")
+        writer = csv.writer(output, delimiter="\t", quotechar='"', quoting=csv.QUOTE_MINIMAL, lineterminator="\n")
+        writer.writerow(parsed[0])
+        writer.writerows(remaining_rows)
+        conn.execute(
+            "UPDATE international_shipping_upload SET content = ?, uploaded_at = ?, row_count = ? WHERE id = 1",
+            (sqlite3.Binary(output.getvalue().encode("utf-8")), database.local_now_str(), len(remaining_rows)),
+        )
+        conn.commit()
+        notice = f"선택한 {len(valid_indices)}건을 삭제했습니다. 남은 목록: {len(remaining_rows)}건"
+    finally:
+        conn.close()
+    return redirect(url_for("international_shipping", notice=notice))
+
 @app.route("/international-shipping/download")
 def download_international_shipping():
     conn = database.get_connection()
