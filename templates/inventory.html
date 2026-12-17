@@ -44,6 +44,11 @@
                 <option value="출고완료">출고완료</option>
             </select>
         </div>
+        <div class="col-6 col-md-2">
+            <select id="currentStatusFilter" class="form-select" onchange="loadInventory()" aria-label="현재상태 필터">
+                <option value="">현재상태 전체</option>
+            </select>
+        </div>
         <!-- 날짜 필터 (시작일 ~ 종료일) -->
         <div class="col-12 col-md-3">
             <div class="input-group">
@@ -271,6 +276,18 @@
         return `hsl(${hash} 68% 40%)`;
     }
 
+    function currentStatusColor(status) {
+        const text = String(status || '').trim();
+        if (!text) return '#6c757d';
+        if (/완료|출고|배송완료|完了|発送済|配達済/.test(text)) return '#198754';
+        if (/대기|待機|保留|준비中/.test(text)) return '#d08a00';
+        if (/취소|오류|실패|取消|失敗|エラー/.test(text)) return '#dc3545';
+        if (/진행|처리중|申請|処理中|作業中/.test(text)) return '#0d6efd';
+        let hash = 13;
+        for (const char of text) hash = (hash * 31 + char.codePointAt(0)) % 360;
+        return `hsl(${hash} 66% 39%)`;
+    }
+
     function saveLocalBackup(items) {
         if (!items || !Array.isArray(items)) return;
         try {
@@ -450,6 +467,7 @@
         const q = document.getElementById('searchInput').value.trim();
         const loc = document.getElementById('locFilter').value;
         const status = document.getElementById('statusFilter').value;
+        let currentStatus = document.getElementById('currentStatusFilter').value;
         const startDate = document.getElementById('startDateFilter').value;
         const endDate = document.getElementById('endDateFilter').value;
 
@@ -468,20 +486,24 @@
         fetch(url)
             .then(res => res.json())
             .then(data => {
-                let items = sortByLatestSaved(data.items || []);
+                updateCurrentStatusOptions(data.current_statuses || []);
+                currentStatus = document.getElementById('currentStatusFilter').value;
+                const allItems = sortByLatestSaved(data.items || []);
+                if (allItems.length > 0) saveLocalBackup(allItems);
+                let items = currentStatus
+                    ? allItems.filter(it => String(it.international_status || '') === currentStatus)
+                    : allItems;
                 currentInventoryData = items;
                 document.getElementById('totalCountBadge').innerText = `${items.length}건`;
 
-                // 로컬스토리지에 저장된 항목 업데이트
-                if (items.length > 0) {
-                    saveLocalBackup(items);
-                } else if (!q && !loc && !startDate && !endDate) {
+                if (allItems.length === 0 && !q && !loc && !startDate && !endDate) {
                     // 서버 DB가 비어있는 경우 브라우저 로컬 저장소에서 데이터 자동 복원 및 즉시 표시
                     const localBackup = getLocalBackup();
                     if (localBackup.length > 0) {
-                        const localItems = sortByLatestSaved(status === '전체'
+                        let localItems = sortByLatestSaved(status === '전체'
                             ? localBackup
                             : localBackup.filter(it => it.status === status));
+                        if (currentStatus) localItems = localItems.filter(it => String(it.international_status || '') === currentStatus);
                         currentInventoryData = localItems;
                         document.getElementById('totalCountBadge').innerText = `${localItems.length}건 (로컬보관)`;
                         if (localItems.length > 0) renderTableRows(localItems);
@@ -502,9 +524,10 @@
                 // 통신 오류 발생 시에도 로컬 보관 데이터로 즉시 보여줌
                 const localBackup = getLocalBackup();
                 if (localBackup.length > 0) {
-                    const localItems = sortByLatestSaved(status === '전체'
+                    let localItems = sortByLatestSaved(status === '전체'
                         ? localBackup
                         : localBackup.filter(it => it.status === status));
+                    if (currentStatus) localItems = localItems.filter(it => String(it.international_status || '') === currentStatus);
                     currentInventoryData = localItems;
                     document.getElementById('totalCountBadge').innerText = `${localItems.length}건 (오프라인)`;
                     if (localItems.length > 0) renderTableRows(localItems);
@@ -535,7 +558,7 @@
                 <td>
                     <span class="badge ${it.status === '출고완료' ? 'bg-success' : 'bg-primary'}">${it.status}</span>
                 </td>
-                <td><span class="badge ${it.international_status ? 'bg-warning text-dark' : 'bg-light text-muted border'}">${escapeHtml(it.international_status || '-')}</span></td>
+                <td><span class="badge" style="background-color:${currentStatusColor(it.international_status)};color:#fff">${escapeHtml(it.international_status || '-')}</span></td>
                 <td class="small text-muted">${escapeHtml(it.worker || '-')}</td>
                 <td class="small text-muted">${it.updated_at ? it.updated_at.substring(0, 16).replace(/-/g, '/') : '-'}</td>
                 <td>
@@ -551,6 +574,16 @@
                 </td>
             </tr>`;
         }).join('');
+    }
+
+    function updateCurrentStatusOptions(statuses) {
+        const select = document.getElementById('currentStatusFilter');
+        const selected = select.value;
+        const uniqueStatuses = [...new Set((statuses || []).map(value => String(value || '').trim()).filter(Boolean))];
+        select.replaceChildren(new Option('현재상태 전체', ''));
+        uniqueStatuses.forEach(value => select.add(new Option(value, value)));
+        if (uniqueStatuses.includes(selected)) select.value = selected;
+        else select.value = '';
     }
 
     function escapeHtml(str) {

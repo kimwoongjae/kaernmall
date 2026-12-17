@@ -143,7 +143,7 @@ def api_picking_group(group_number):
     upload = conn.execute("SELECT content FROM international_shipping_upload WHERE id = 1").fetchone()
     if not upload:
         conn.close()
-        return jsonify({"success": False, "message": "국제배송요청 파일이 아직 업로드되지 않았습니다."}), 404
+        return jsonify({"success": False, "message": "현재상태 파일이 아직 업로드되지 않았습니다."}), 404
 
     try:
         text = bytes(upload["content"]).decode("utf-8-sig")
@@ -155,7 +155,7 @@ def api_picking_group(group_number):
         intl_status_index = next((i for i, name in enumerate(headers) if name.strip() == "상태"), None)
         if group_index is None or number_index is None:
             conn.close()
-            return jsonify({"success": False, "message": "국제배송요청 파일에 그룹 또는 고유번호 열이 없습니다."}), 422
+            return jsonify({"success": False, "message": "현재상태 파일에 그룹 또는 고유번호 열이 없습니다."}), 422
 
         matched = []
         for row in reader:
@@ -172,11 +172,11 @@ def api_picking_group(group_number):
                 })
     except (UnicodeDecodeError, csv.Error):
         conn.close()
-        return jsonify({"success": False, "message": "국제배송요청 목록을 읽지 못했습니다."}), 500
+        return jsonify({"success": False, "message": "현재상태 목록을 읽지 못했습니다."}), 500
 
     if not matched:
         conn.close()
-        return jsonify({"success": False, "message": f"국제배송요청 목록에서 그룹번호 {group_number}을 찾지 못했습니다."}), 404
+        return jsonify({"success": False, "message": f"현재상태 목록에서 그룹번호 {group_number}을 찾지 못했습니다."}), 404
 
     inventory_numbers = list(dict.fromkeys(item["item_number"] for item in matched))
     placeholders = ",".join("?" for _ in inventory_numbers)
@@ -903,6 +903,7 @@ def api_inventory():
 
     # 국제배송요청 TXT의 고유번호와 재고 접수번호를 맞춰 현재 상태를 함께 표시합니다.
     shipping_status_by_number = {}
+    current_statuses = set()
     shipping_upload = conn.execute(
         "SELECT content FROM international_shipping_upload WHERE id = 1"
     ).fetchone()
@@ -919,15 +920,18 @@ def api_inventory():
                 for shipping_row in shipping_rows:
                     if len(shipping_row) > max(number_index, status_index):
                         number = shipping_row[number_index].strip()
+                        shipping_status = shipping_row[status_index].strip()
+                        if shipping_status:
+                            current_statuses.add(shipping_status)
                         if number:
-                            shipping_status_by_number[number] = shipping_row[status_index].strip()
+                            shipping_status_by_number[number] = shipping_status
         except (UnicodeDecodeError, csv.Error):
             shipping_status_by_number = {}
     conn.close()
 
     for item in items:
         item["international_status"] = shipping_status_by_number.get(str(item["item_number"]).strip(), "")
-    return jsonify({"success": True, "items": items, "count": len(items)})
+    return jsonify({"success": True, "items": items, "count": len(items), "current_statuses": sorted(current_statuses)})
 
 
 def extract_audit_item_numbers(scanned_text):
