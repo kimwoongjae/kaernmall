@@ -8,7 +8,7 @@
 <style>
     #reader {
         width: 100%;
-        max-width: min(100%, 960px);
+        max-width: 640px;
         margin: 0 auto;
         border-radius: 14px;
         overflow: hidden;
@@ -23,29 +23,6 @@
         max-height: none !important;
         object-fit: contain;
     }
-    .camera-fullscreen {
-        position: fixed;
-        inset: 0;
-        z-index: 2000;
-        display: none;
-        flex-direction: column;
-        background: #050505;
-        color: #fff;
-        padding: max(10px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
-    }
-    .camera-fullscreen.open { display: flex; }
-    .camera-fullscreen .camera-toolbar { flex: 0 0 auto; display:flex; gap:8px; align-items:center; }
-    .camera-fullscreen .camera-toolbar select { min-width:0; flex:1; }
-    .camera-fullscreen .camera-stage { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; }
-    .camera-fullscreen #reader { width:100%; max-width:none; height:100%; margin:0; border:0; border-radius:0; background:#000; }
-    .camera-fullscreen #reader video { width:100% !important; height:100% !important; object-fit:contain; }
-    .camera-scan-toast { position:absolute; top:calc(env(safe-area-inset-top) + 76px); left:12px; right:12px; z-index:3; display:none; color:#fff; border-radius:14px; padding:14px 16px; box-shadow:0 4px 22px #0008; font-weight:700; font-size:1.05rem; line-height:1.4; white-space:normal; overflow-wrap:anywhere; }
-    .camera-scan-toast.is-item { background:linear-gradient(135deg,#0d6efd,#0dcaf0); }
-    .camera-scan-toast.is-location, .camera-scan-toast.is-saved { background:linear-gradient(135deg,#198754,#20c997); }
-    .camera-scan-toast.is-error { background:linear-gradient(135deg,#b02a37,#dc3545); }
-    .camera-scan-toast.is-info { background:linear-gradient(135deg,#343a40,#495057); }
-    .camera-scan-toast.show { display:block; animation: cameraToastIn .18s ease-out; }
-    @keyframes cameraToastIn { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:translateY(0); } }
     .scan-mode-btn.active {
         font-weight: bold;
         box-shadow: inset 0 2px 4px rgba(0,0,0,0.15);
@@ -183,21 +160,6 @@
     </div>
 </div>
 
-<div id="cameraFullscreen" class="camera-fullscreen" aria-hidden="true">
-    <div class="camera-toolbar">
-        <button type="button" class="btn btn-light fw-bold" onclick="stopCamera()"><i class="bi bi-x-lg me-1"></i>닫기</button>
-        <select id="cameraSelect" class="form-select" aria-label="카메라 선택" onchange="switchCamera(this.value)">
-            <option value="">카메라 선택</option>
-        </select>
-        <select id="cameraZoom" class="form-select" style="max-width:100px" aria-label="확대 배율" onchange="setCameraZoom(this.value)">
-            <option value="1">1×</option>
-        </select>
-        <button type="button" id="cameraFocusButton" class="btn btn-warning fw-bold text-nowrap" onclick="requestContinuousFocus()">AF 자동</button>
-    </div>
-    <div class="camera-stage"><div id="cameraReaderHost" style="width:100%;height:100%;"></div></div>
-    <div id="cameraScanToast" class="camera-scan-toast" role="status" aria-live="polite"></div>
-</div>
-
 <!-- 4. 수동 텍스트 직접 입력란 (바코드 리더기/직접 입력용) -->
 <div class="card p-2 mb-3 shadow-sm">
     <button class="btn btn-link text-decoration-none text-secondary text-start p-1 fw-bold small" type="button" data-bs-toggle="collapse" data-bs-target="#manualInputCollapse">
@@ -237,8 +199,6 @@
     let currentWorker = localStorage.getItem('km_worker') || '작업자1';
     let isProcessingScan = false;
     let recentScanCount = 0;
-    let selectedCameraId = '';
-    let cameraToastTimer = null;
 
     let pendingItems = [];
     let pendingCustomer = '';
@@ -438,20 +398,14 @@
         }
     }
 
-    async function startCamera(cameraId = selectedCameraId) {
+    function startCamera() {
         if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
             alert("이 주소에서는 브라우저가 카메라 접근을 허용하지 않습니다. iPhone에서는 HTTPS 사이트 주소로 접속해주세요. (PC IP 주소로 접속하는 http:// 주소는 지원되지 않습니다.)");
             return;
         }
 
         const readerEl = document.getElementById('reader');
-        document.getElementById('cameraFullscreen').classList.add('open');
-        document.getElementById('cameraFullscreen').setAttribute('aria-hidden', 'false');
-        document.getElementById('cameraReaderHost').appendChild(readerEl);
-        readerEl.classList.remove('mb-2');
         readerEl.style.display = 'block';
-        document.getElementById('cameraScanToast').classList.remove('show');
-        try { await document.getElementById('cameraFullscreen').requestFullscreen?.(); } catch (_) {}
 
         html5QrCode = new Html5Qrcode("reader", {
             formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE]
@@ -459,119 +413,25 @@
         // 라벨 QR이 작거나 데이터가 많아 촘촘한 경우를 위해 전체 카메라 프레임에서 인식합니다.
         // 고정 180×180 크롭은 QR이 프레임에서 조금만 벗어나도 디코딩을 놓칠 수 있습니다.
         const config = {
-            fps: 12,
+            fps: 10,
+            aspectRatio: 1.333333,
             videoConstraints: {
                 facingMode: { ideal: 'environment' },
-                width: { ideal: 1920 },
-                height: { ideal: 1080 },
-                focusMode: { ideal: 'continuous' }
+                width: { ideal: 1280 },
+                height: { ideal: 720 }
             }
         };
 
-        const cameraConfig = cameraId || { facingMode: "environment" };
-        html5QrCode.start(cameraConfig, config, onScanSuccess)
-            .then(async () => {
+        html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess)
+            .then(() => {
                 isCameraRunning = true;
                 document.getElementById('btnToggleCamera').innerHTML = '<i class="bi bi-stop-circle-fill me-1"></i> 정지';
                 document.getElementById('btnToggleCamera').className = 'btn btn-danger fw-bold px-3 py-1';
-                await refreshCameraOptions();
-                refreshZoomOptions();
-                requestContinuousFocus(false);
             })
             .catch(err => {
                 alert("카메라를 시작할 수 없습니다: " + err + "\nHTTPS 주소로 접속했는지, 브라우저 설정에서 카메라 권한을 허용했는지 확인해주세요.");
-                restoreCameraReader();
+                readerEl.style.display = 'none';
             });
-    }
-
-    async function refreshCameraOptions() {
-        const select = document.getElementById('cameraSelect');
-        try {
-            const cameras = await Html5Qrcode.getCameras();
-            const activeId = html5QrCode?.getRunningTrackSettings?.().deviceId || selectedCameraId;
-            select.innerHTML = '';
-            cameras.forEach((camera, index) => {
-                const option = document.createElement('option');
-                option.value = camera.id;
-                option.textContent = camera.label || `카메라 ${index + 1}`;
-                select.appendChild(option);
-            });
-            if (activeId && cameras.some(camera => camera.id === activeId)) select.value = activeId;
-            selectedCameraId = select.value || activeId || '';
-        } catch (_) {
-            select.innerHTML = '<option value="">기본 카메라 사용 중</option>';
-        }
-    }
-
-    function refreshZoomOptions() {
-        const select = document.getElementById('cameraZoom');
-        select.innerHTML = '<option value="1">1×</option>';
-        try {
-            const zoom = html5QrCode?.getRunningTrackCameraCapabilities?.().zoomFeature?.();
-            if (!zoom?.isSupported?.()) return;
-            const min = Number(zoom.min() || 1), max = Number(zoom.max() || 1), step = Number(zoom.step() || 0.5);
-            for (let value = Math.max(1, min + step); value <= max + 0.001; value += step) {
-                const option = document.createElement('option');
-                option.value = String(Number(value.toFixed(2)));
-                option.textContent = `${Number(value.toFixed(1))}×`;
-                select.appendChild(option);
-            }
-        } catch (_) {}
-    }
-
-    async function setCameraZoom(value) {
-        if (!html5QrCode || !isCameraRunning) return;
-        try {
-            const zoom = html5QrCode.getRunningTrackCameraCapabilities().zoomFeature();
-            if (zoom.isSupported()) await zoom.apply(Number(value));
-            else showCameraToast('이 카메라는 확대 배율 조절을 지원하지 않습니다.');
-        } catch (_) {
-            showCameraToast('이 카메라는 확대 배율 조절을 지원하지 않습니다.');
-        }
-    }
-
-    async function requestContinuousFocus(showMessage = true) {
-        if (!html5QrCode || !isCameraRunning) return;
-        try {
-            await html5QrCode.applyVideoConstraints({ focusMode: { ideal: 'continuous' } });
-            document.getElementById('cameraFocusButton').classList.add('active');
-            if (showMessage) showCameraToast('자동 초점을 요청했습니다.', 'info');
-        } catch (_) {
-            if (showMessage) showCameraToast('이 휴대폰 브라우저는 자동 초점 제어를 지원하지 않습니다. 카메라 기본 초점으로 스캔합니다.', 'error');
-        }
-    }
-
-    async function switchCamera(cameraId) {
-        if (!cameraId || cameraId === selectedCameraId || !html5QrCode) return;
-        selectedCameraId = cameraId;
-        try { await html5QrCode.stop(); } catch (_) {}
-        try { html5QrCode.clear(); } catch (_) {}
-        html5QrCode = null;
-        isCameraRunning = false;
-        startCamera(cameraId);
-    }
-
-    function restoreCameraReader() {
-        const readerEl = document.getElementById('reader');
-        const notice = document.getElementById('cameraSecurityNotice');
-        if (notice?.parentNode) notice.parentNode.insertBefore(readerEl, notice);
-        readerEl.classList.add('mb-2');
-        readerEl.style.display = 'none';
-        const overlay = document.getElementById('cameraFullscreen');
-        overlay.classList.remove('open');
-        overlay.setAttribute('aria-hidden', 'true');
-        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-    }
-
-    function showCameraToast(message, type = 'info') {
-        const toast = document.getElementById('cameraScanToast');
-        if (!toast) return;
-        toast.textContent = message;
-        toast.classList.remove('is-item', 'is-location', 'is-saved', 'is-error', 'is-info');
-        toast.classList.add(`is-${type}`);
-        toast.classList.add('show');
-        clearTimeout(cameraToastTimer);
-        cameraToastTimer = setTimeout(() => toast.classList.remove('show'), 3200);
     }
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -599,8 +459,6 @@
     function onScanSuccess(decodedText) {
         if (isProcessingScan) return;
         isProcessingScan = true;
-        showCameraToast('QR 인식됨 · 저장 처리 중', 'info');
-
         sendScanData(decodedText);
 
         setTimeout(() => {
@@ -634,7 +492,6 @@
         .then(data => {
             if (data.success) {
                 if (data.type === 'location_set') {
-                    showCameraToast(`📍 장소 ${formatLocationCode(data.location_code)} 인식 완료`, 'location');
                     // 장소 인식됨
                     playBeep('location');
                     vibrate([80, 50, 80]);
@@ -653,8 +510,6 @@
                     time: new Date().toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false })
                     });
                 } else if (data.type === 'item_pending') {
-                    const pendingSummary = (data.pending_items || []).slice(0, 8).join(', ');
-                    showCameraToast(`📦 상품 ${data.count}건 인식${pendingSummary ? ` · ${pendingSummary}` : ''}${data.count > 8 ? ' 외' : ''} · 장소 QR을 스캔하세요`, 'item');
                     // 상품 먼저 스캔되어 장소 대기 상태!
                     playBeep('item_pending');
                     vibrate(100);
@@ -668,8 +523,6 @@
                         time: new Date().toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false })
                     });
                 } else {
-                    const savedNumbers = (data.items || []).map(item => item.item_number).slice(0, 8).join(', ');
-                    showCameraToast(`✅ ${data.customer} · ${savedNumbers}${data.count > 8 ? ' 외' : ''} · ${data.count}건 저장 완료`, 'saved');
                     // 저장 완료 (auto_matched_saved 또는 item_saved)
                     playBeep('success');
                     vibrate([120, 60, 120]);
@@ -709,7 +562,6 @@
                     }
                 }
             } else {
-                showCameraToast(data.message || 'QR 처리에 실패했습니다.', 'error');
                 playBeep('error');
                 vibrate(300);
                 alert("❌ " + data.message);
