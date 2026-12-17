@@ -204,6 +204,18 @@ def init_db():
             )
         """)
 
+        # 작업자별로 독립된 피킹 그룹 목록을 저장합니다.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS picking_groups (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                worker TEXT NOT NULL,
+                group_number TEXT NOT NULL,
+                added_at TEXT NOT NULL,
+                UNIQUE(worker, group_number)
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_picking_groups_worker_id ON picking_groups(worker, id)")
+
         # 기존 4자리(1000번대 포함) 코드를 3자리로 옮깁니다.
         # 원래 QR 라벨을 계속 스캔할 수 있도록 예전 코드는 별칭으로 남깁니다.
         migrated = conn.execute(

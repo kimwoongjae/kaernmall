@@ -3,8 +3,8 @@
 {% block head %}
 <script src="https://cdn.jsdelivr.net/npm/@taluks/html5-qrcode@2.4.0/html5-qrcode.min.js"></script>
 <style>
-    #pickingReader { width:100%; max-width:720px; margin:0 auto; overflow:hidden; border-radius:12px; background:#000; }
-    #pickingReader video { width:100% !important; height:auto !important; object-fit:contain; }
+    #pickingReader { width:100%; max-width:420px; margin:0 auto; overflow:hidden; border-radius:12px; background:#000; }
+    #pickingReader video { width:100% !important; max-height:300px; object-fit:contain; }
     .pick-table-wrap { max-height:65vh; overflow:auto; }
     .pick-table th { position:sticky; top:0; z-index:1; }
 </style>
@@ -13,9 +13,12 @@
 <div class="card p-3 p-md-4 mb-3">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <h1 class="h4 fw-bold mb-0"><i class="bi bi-upc-scan text-primary me-2"></i>피킹리스트</h1>
-        <span class="badge text-bg-primary fs-6" id="pickingCount">0개 그룹</span>
+        <div class="d-flex gap-2 align-items-center">
+            <span class="badge text-bg-secondary fs-6" id="pickingWorker">작업자1</span>
+            <span class="badge text-bg-primary fs-6" id="pickingCount">0개 그룹</span>
+        </div>
     </div>
-    <p class="text-muted mb-3">전표 오른쪽의 그룹 바코드를 스캔하면 국제배송요청에서 고유번호를 찾고, 재고조회에서 접수번호와 보관자리를 연결합니다.</p>
+    <p class="text-muted mb-3">전표 오른쪽의 그룹 바코드를 스캔하면 국제배송요청에서 고유번호를 찾고, 재고조회에서 접수번호와 보관자리를 연결합니다. 목록은 작업자별로 따로 저장됩니다. 여러 기기에서 구분하려면 오른쪽 위 작업자 이름을 각각 다르게 설정하세요.</p>
     <div class="d-flex flex-wrap gap-2 mb-3">
         <button class="btn btn-primary fw-bold" id="pickingCameraButton" type="button" onclick="togglePickingCamera()"><i class="bi bi-camera-video me-1"></i>바코드 카메라 시작</button>
         <button class="btn btn-outline-secondary" type="button" onclick="clearPickingList()"><i class="bi bi-trash me-1"></i>목록 비우기</button>
@@ -29,11 +32,32 @@
     <div id="pickingMessage" class="small text-muted mt-2">바코드를 스캔하거나 그룹번호를 입력하세요.</div>
 </div>
 
+<div class="card p-3 mb-3">
+    <div class="row g-2 align-items-center">
+        <div class="col-12 col-sm-auto fw-bold"><i class="bi bi-sort-down me-1"></i>목록 정렬</div>
+        <div class="col-12 col-sm-5 col-md-4">
+            <select id="pickingSortBy" class="form-select" aria-label="정렬 기준" onchange="renderPickingGroups()">
+                <option value="location_code">보관자리</option>
+                <option value="group_number">그룹번호</option>
+                <option value="customer_name">고객명</option>
+                <option value="item_number">접수번호</option>
+                <option value="stock_status">재고상태</option>
+            </select>
+        </div>
+        <div class="col-12 col-sm-4 col-md-3">
+            <select id="pickingSortDirection" class="form-select" aria-label="정렬 순서" onchange="renderPickingGroups()">
+                <option value="asc">오름차순</option>
+                <option value="desc">내림차순</option>
+            </select>
+        </div>
+    </div>
+</div>
+
 <div class="card p-2">
     <div class="pick-table-wrap">
         <table class="table table-sm table-hover align-middle mb-0 pick-table">
-            <thead class="table-dark"><tr><th>그룹번호</th><th>고객</th><th>접수번호</th><th>보관자리</th><th>재고상태</th><th>배송상태</th></tr></thead>
-            <tbody id="pickingRows"><tr><td colspan="6" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr></tbody>
+            <thead class="table-dark"><tr><th>그룹번호</th><th>고객</th><th>접수번호</th><th>보관자리</th><th>재고상태</th></tr></thead>
+            <tbody id="pickingRows"><tr><td colspan="5" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr></tbody>
         </table>
     </div>
 </div>
@@ -43,7 +67,8 @@
 const PICKING_KEY = 'kaeru_picking_groups_v1';
 let pickingScanner = null;
 let pickingBusy = false;
-let pickingGroups = new Set(JSON.parse(localStorage.getItem(PICKING_KEY) || '[]'));
+let pickingGroups = new Set();
+let loadedPickingWorker = '';
 
 async function togglePickingCamera() {
     if (pickingScanner) { await stopPickingCamera(); return; }
@@ -87,6 +112,8 @@ async function stopPickingCamera() {
 async function addPickingGroup(rawValue) {
     const group = String(rawValue || '').trim().replace(/\s+/g, '');
     if (!group) return;
+    const worker = getWorkerName();
+    if (worker !== loadedPickingWorker) await loadPickingGroups();
     if (pickingGroups.has(group)) {
         setPickingMessage(`그룹 ${group}은 이미 목록에 있습니다.`);
         document.getElementById('manualGroupNumber').value = '';
@@ -97,8 +124,13 @@ async function addPickingGroup(rawValue) {
         const response = await fetch(`/api/picking/group/${encodeURIComponent(group)}`);
         const data = await response.json();
         if (!response.ok || !data.success) throw new Error(data.message || '그룹 조회에 실패했습니다.');
+        const saveResponse = await fetch('/api/picking/groups', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ worker, group_number: group })
+        });
+        const saved = await saveResponse.json();
+        if (!saveResponse.ok || !saved.success) throw new Error(saved.message || '피킹 목록 저장에 실패했습니다.');
         pickingGroups.add(group);
-        localStorage.setItem(PICKING_KEY, JSON.stringify([...pickingGroups]));
         renderPickingGroups();
         setPickingMessage(`그룹 ${group}: 고유번호 ${data.count}건을 피킹 목록에 추가했습니다.`);
     } catch (error) {
@@ -111,8 +143,8 @@ async function renderPickingGroups() {
     const tbody = document.getElementById('pickingRows');
     const groups = [...pickingGroups];
     document.getElementById('pickingCount').textContent = `${groups.length}개 그룹`;
-    if (!groups.length) { tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr>'; return; }
-    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">피킹 정보를 불러오는 중...</td></tr>';
+    if (!groups.length) { tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr>'; return; }
+    tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">피킹 정보를 불러오는 중...</td></tr>';
     const results = await Promise.all(groups.map(async group => {
         try {
             const response = await fetch(`/api/picking/group/${encodeURIComponent(group)}`);
@@ -120,27 +152,71 @@ async function renderPickingGroups() {
             return response.ok && data.success ? { group, items: data.items } : { group, error: data.message || '조회 실패' };
         } catch (error) { return { group, error: error.message }; }
     }));
-    tbody.replaceChildren();
+    const displayRows = [];
     results.forEach(result => {
         if (result.error) {
-            const tr = document.createElement('tr');
-            tr.innerHTML = `<td class="fw-bold">${escapePicking(result.group)}</td><td colspan="5" class="text-danger">${escapePicking(result.error)}</td>`;
-            tbody.appendChild(tr);
+            displayRows.push({ group_number: result.group, error: result.error });
             return;
         }
-        result.items.forEach(item => {
-            const tr = document.createElement('tr');
-            tr.innerHTML = `<td class="fw-bold">${escapePicking(result.group)}</td><td>${escapePicking(item.customer_name || '-')}</td><td class="font-monospace fw-bold">${escapePicking(item.item_number)}</td><td><span class="badge text-bg-success fs-6">${escapePicking(formatPickLocation(item.location_code))}</span></td><td>${escapePicking(item.stock_status)}</td><td>${escapePicking(item.international_status || '-')}</td>`;
-            tbody.appendChild(tr);
-        });
+        result.items.forEach(item => displayRows.push({ ...item, group_number: result.group }));
+    });
+    const sortKey = document.getElementById('pickingSortBy').value;
+    const direction = document.getElementById('pickingSortDirection').value === 'desc' ? -1 : 1;
+    displayRows.sort((a, b) => {
+        const primary = String(a[sortKey] || '').localeCompare(String(b[sortKey] || ''), 'ko', { numeric: true, sensitivity: 'base' });
+        if (primary) return primary * direction;
+        return String(a.item_number || a.group_number || '').localeCompare(String(b.item_number || b.group_number || ''), 'ko', { numeric: true, sensitivity: 'base' });
+    });
+    tbody.replaceChildren();
+    displayRows.forEach(item => {
+        const tr = document.createElement('tr');
+        if (item.error) {
+            tr.innerHTML = `<td class="fw-bold">${escapePicking(item.group_number)}</td><td colspan="4" class="text-danger">${escapePicking(item.error)}</td>`;
+        } else {
+            tr.innerHTML = `<td class="fw-bold">${escapePicking(item.group_number)}</td><td>${escapePicking(item.customer_name || '-')}</td><td class="font-monospace fw-bold">${escapePicking(item.item_number)}</td><td><span class="badge text-bg-success fs-6">${escapePicking(formatPickLocation(item.location_code))}</span></td><td>${escapePicking(item.stock_status)}</td>`;
+        }
+        tbody.appendChild(tr);
     });
 }
 
-function clearPickingList() {
-    pickingGroups.clear();
-    localStorage.removeItem(PICKING_KEY);
+async function loadPickingGroups() {
+    const worker = getWorkerName();
+    loadedPickingWorker = worker;
+    document.getElementById('pickingWorker').textContent = worker;
+    const response = await fetch(`/api/picking/groups?worker=${encodeURIComponent(worker)}`);
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '작업자별 피킹 목록을 불러오지 못했습니다.');
+
+    // 이전 버전에서 이 브라우저에만 저장했던 목록을 최초 1회 서버로 옮깁니다.
+    const legacyGroups = JSON.parse(localStorage.getItem(PICKING_KEY) || '[]');
+    if (!data.groups.length && Array.isArray(legacyGroups) && legacyGroups.length) {
+        for (const group of legacyGroups) {
+            await fetch('/api/picking/groups', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ worker, group_number: group })
+            });
+        }
+        localStorage.removeItem(PICKING_KEY);
+        return loadPickingGroups();
+    }
+    pickingGroups = new Set(data.groups.map(row => row.group_number));
     renderPickingGroups();
-    setPickingMessage('피킹 목록을 비웠습니다.');
+}
+
+async function clearPickingList() {
+    const worker = getWorkerName();
+    const response = await fetch('/api/picking/groups', {
+        method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ worker })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+        setPickingMessage(data.message || '목록을 비우지 못했습니다.', true);
+        return;
+    }
+    pickingGroups.clear();
+    renderPickingGroups();
+    setPickingMessage(`${worker} 작업자 목록을 비웠습니다.`);
 }
 function setPickingMessage(message, isError = false) {
     const el = document.getElementById('pickingMessage');
@@ -156,6 +232,17 @@ function formatPickLocation(code) {
     if (match) return `${match[1]}${Number(match[2])}-${Number(match[3])}${Number(match[4]) ? `-${Number(match[4])}` : ''}`;
     return value || '재고 미등록';
 }
-renderPickingGroups();
+loadPickingGroups().catch(error => setPickingMessage(error.message, true));
+window.addEventListener('kaeru-worker-changed', () => {
+    loadPickingGroups().catch(error => setPickingMessage(error.message, true));
+});
+window.addEventListener('storage', event => {
+    if (event.key === 'km_worker') loadPickingGroups().catch(error => setPickingMessage(error.message, true));
+});
+setInterval(() => {
+    if (document.visibilityState === 'visible' && !pickingBusy && getWorkerName() === loadedPickingWorker) {
+        loadPickingGroups().catch(() => {});
+    }
+}, 10000);
 </script>
 {% endblock %}

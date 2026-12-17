@@ -199,6 +199,59 @@ def api_picking_group(group_number):
 
     return jsonify({"success": True, "group_number": group_number, "count": len(results), "items": results})
 
+
+def _picking_worker(value):
+    worker = str(value or "").strip()
+    if not worker:
+        return None
+    return worker[:80]
+
+
+@app.route("/api/picking/groups", methods=["GET", "POST", "DELETE"])
+def api_picking_groups():
+    if request.method == "GET":
+        worker = _picking_worker(request.args.get("worker"))
+    else:
+        payload = request.get_json(silent=True) or {}
+        worker = _picking_worker(payload.get("worker"))
+
+    if not worker:
+        return jsonify({"success": False, "message": "작업자 이름을 확인해주세요."}), 400
+
+    conn = database.get_connection()
+    try:
+        if request.method == "GET":
+            rows = conn.execute(
+                "SELECT group_number, added_at FROM picking_groups WHERE worker = ? ORDER BY id",
+                (worker,),
+            ).fetchall()
+            return jsonify({"success": True, "worker": worker, "groups": [dict(row) for row in rows]})
+
+        if request.method == "POST":
+            group_number = str(payload.get("group_number") or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", group_number):
+                return jsonify({"success": False, "message": "올바른 그룹 바코드가 아닙니다."}), 400
+            added_at = database.local_now_str()
+            conn.execute(
+                "INSERT OR IGNORE INTO picking_groups (worker, group_number, added_at) VALUES (?, ?, ?)",
+                (worker, group_number, added_at),
+            )
+            conn.commit()
+            return jsonify({"success": True, "worker": worker, "group_number": group_number})
+
+        group_number = str(payload.get("group_number") or "").strip()
+        if group_number:
+            conn.execute(
+                "DELETE FROM picking_groups WHERE worker = ? AND group_number = ?",
+                (worker, group_number),
+            )
+        else:
+            conn.execute("DELETE FROM picking_groups WHERE worker = ?", (worker,))
+        conn.commit()
+        return jsonify({"success": True, "worker": worker})
+    finally:
+        conn.close()
+
 @app.route("/international-shipping")
 def international_shipping():
     conn = database.get_connection()
