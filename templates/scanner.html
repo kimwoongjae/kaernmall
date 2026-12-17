@@ -71,7 +71,7 @@
         </div>
     </div>
     <div class="small text-muted mt-1" id="modeDescText" style="font-size: 0.82rem;">
-        💡 <strong>[건별 1:1 매칭]:</strong> 상품 QR과 장소 QR을 순서 상관없이 스캔하면 한 건 저장 후 장소가 자동 초기화됩니다.
+        💡 <strong>[건별 1:1 매칭]:</strong> 상품 QR을 먼저 스캔하고 인식 완료 후 장소 QR을 스캔하면 한 건 저장 후 초기화됩니다.
     </div>
 </div>
 
@@ -155,7 +155,7 @@
     <div class="alert alert-light border py-2 px-3 small mb-0 d-flex align-items-center">
         <i class="bi bi-lightning-charge-fill text-warning fs-4 me-2"></i>
         <div>
-            <strong>자동 매칭:</strong> <strong>[상품 라벨]</strong>과 <strong>[선반 장소 QR]</strong>을 순서 상관없이 카메라에 비추면 바로 자동 저장됩니다!
+            <strong>스캔 순서:</strong> 먼저 <strong>[상품 라벨]</strong>을 비추고 파란색 상품 인식 안내가 나온 다음, <strong>[선반 장소 QR]</strong>을 비추면 저장됩니다.
         </div>
     </div>
 </div>
@@ -206,8 +206,17 @@
     let scanMode = localStorage.getItem('km_scan_mode') || 'auto_reset';
 
     function setScanMode(mode) {
+        const changedMode = mode !== scanMode;
         scanMode = mode;
         localStorage.setItem('km_scan_mode', mode);
+        if (changedMode) {
+            currentLocation = '';
+            currentLocationName = '';
+            pendingItems = [];
+            pendingCustomer = '';
+            document.getElementById('pendingItemCard').style.display = 'none';
+            document.getElementById('activeLocCard').style.display = 'none';
+        }
 
         const autoBtn = document.getElementById('modeAutoResetBtn');
         const keepBtn = document.getElementById('modeLocKeepBtn');
@@ -216,7 +225,7 @@
         if (mode === 'auto_reset') {
             autoBtn.className = 'btn btn-primary active scan-mode-btn';
             keepBtn.className = 'btn btn-outline-secondary scan-mode-btn';
-            descText.innerHTML = '💡 <strong>[건별 1:1 매칭]:</strong> 상품 QR과 장소 QR을 순서 상관없이 스캔하면 한 건 저장 후 장소가 자동 초기화됩니다.';
+            descText.innerHTML = '💡 <strong>[건별 1:1 매칭]:</strong> 상품 QR을 먼저 스캔하고 인식 완료 후 장소 QR을 스캔하면 한 건 저장 후 초기화됩니다.';
             document.getElementById('activeLocModeHint').innerText = '상품 매칭 즉시 자동 리셋됨';
             document.getElementById('quickTextInput').style.display = 'none';
         } else {
@@ -256,7 +265,8 @@
                 location: currentLocation,
                 worker: currentWorker,
                 pending_items: [],
-                pending_customer: custName
+                pending_customer: custName,
+                scan_mode: scanMode
             })
         })
         .then(res => res.json())
@@ -459,11 +469,9 @@
     function onScanSuccess(decodedText) {
         if (isProcessingScan) return;
         isProcessingScan = true;
-        sendScanData(decodedText);
-
-        setTimeout(() => {
-            isProcessingScan = false;
-        }, 1200);
+        sendScanData(decodedText).finally(() => {
+            setTimeout(() => { isProcessingScan = false; }, 700);
+        });
     }
 
     function submitManualScan() {
@@ -477,15 +485,16 @@
     }
 
     function sendScanData(rawText) {
-        fetch('/api/scan', {
+        return fetch('/api/scan', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 qr_text: rawText,
-                location: currentLocation,
+                location: scanMode === 'auto_reset' ? '' : currentLocation,
                 worker: currentWorker,
                 pending_items: pendingItems,
-                pending_customer: pendingCustomer
+                pending_customer: pendingCustomer,
+                scan_mode: scanMode
             })
         })
         .then(res => res.json())
@@ -513,6 +522,8 @@
                     // 상품 먼저 스캔되어 장소 대기 상태!
                     playBeep('item_pending');
                     vibrate(100);
+                    pendingItems = data.pending_items || [];
+                    pendingCustomer = data.pending_customer || '';
                     showPendingCard(data.pending_customer, data.pending_items);
 
                     addFeedItem({

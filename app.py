@@ -528,6 +528,8 @@ def api_scan():
     worker = data.get("worker", "작업자").strip() or "작업자"
     pending_items = data.get("pending_items", [])
     pending_customer = data.get("pending_customer", "고객")
+    scan_mode = str(data.get("scan_mode", "loc_keep")).strip()
+    strict_item_then_location = scan_mode == "auto_reset"
 
     if not scanned_text:
         return jsonify({"success": False, "message": "스캔된 데이터가 없습니다."}), 400
@@ -538,6 +540,12 @@ def api_scan():
     is_loc, loc_code = is_location_qr(scanned_text, conn)
 
     if is_loc:
+        if strict_item_then_location and not pending_items:
+            conn.close()
+            return jsonify({
+                "success": False,
+                "message": "건별 1:1 매칭은 상품 QR을 먼저 스캔해야 합니다. 상품 인식 후 장소 QR을 스캔해주세요."
+            }), 409
         loc_row = conn.execute("SELECT code, name, zone FROM locations WHERE code = ?", (loc_code,)).fetchone()
         if not loc_row:
             loc_name, loc_zone = database.parse_location_name(loc_code)
@@ -630,6 +638,17 @@ def api_scan():
     if not numbers:
         conn.close()
         return jsonify({"success": False, "message": "스캔 내용에서 상품 번호를 찾을 수 없습니다."}), 400
+
+    if strict_item_then_location and pending_items:
+        conn.close()
+        return jsonify({
+            "success": False,
+            "message": "상품이 이미 인식되어 있습니다. 해당 상품을 놓을 장소 QR을 먼저 스캔해주세요."
+        }), 409
+
+    # 건별 1:1 모드에서는 장소가 남아 있어도 상품을 바로 저장하지 않습니다.
+    if strict_item_then_location:
+        current_location = ""
 
     # 이미 지정된 장소가 있다면 ➡️ 바로 저장!
     if current_location:
