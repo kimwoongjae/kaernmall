@@ -130,13 +130,14 @@
                     <th>고객명</th>
                     <th>보관 자리</th>
                     <th>상태</th>
+                    <th>현재상태</th>
                     <th>작업자</th>
                     <th>저장일시</th>
                     <th>관리</th>
                 </tr>
             </thead>
             <tbody id="inventoryTableBody">
-                <tr><td colspan="8" class="py-5 text-muted">데이터를 불러오는 중입니다...</td></tr>
+                <tr><td colspan="9" class="py-5 text-muted">데이터를 불러오는 중입니다...</td></tr>
             </tbody>
         </table>
     </div>
@@ -453,7 +454,7 @@
         const endDate = document.getElementById('endDateFilter').value;
 
         const tbody = document.getElementById('inventoryTableBody');
-        tbody.innerHTML = `<tr><td colspan="8" class="py-4 text-muted"><div class="spinner-border spinner-border-sm text-primary me-2"></div>조회 중...</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" class="py-4 text-muted"><div class="spinner-border spinner-border-sm text-primary me-2"></div>조회 중...</td></tr>`;
 
         // 전체 선택 체크박스 해제
         const selectAll = document.getElementById('selectAllCheck');
@@ -484,14 +485,14 @@
                         currentInventoryData = localItems;
                         document.getElementById('totalCountBadge').innerText = `${localItems.length}건 (로컬보관)`;
                         if (localItems.length > 0) renderTableRows(localItems);
-                        else tbody.innerHTML = `<tr><td colspan="8" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
+                        else tbody.innerHTML = `<tr><td colspan="9" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
                         checkAndSyncLocalBackup(0);
                         return;
                     }
                 }
 
                 if (items.length === 0) {
-                    tbody.innerHTML = `<tr><td colspan="8" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="9" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
                     return;
                 }
 
@@ -507,9 +508,9 @@
                     currentInventoryData = localItems;
                     document.getElementById('totalCountBadge').innerText = `${localItems.length}건 (오프라인)`;
                     if (localItems.length > 0) renderTableRows(localItems);
-                    else tbody.innerHTML = `<tr><td colspan="8" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
+                    else tbody.innerHTML = `<tr><td colspan="9" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
                 } else {
-                    tbody.innerHTML = `<tr><td colspan="8" class="py-4 text-danger">조회 오류: ${err}</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="9" class="py-4 text-danger">조회 오류: ${err}</td></tr>`;
                 }
             });
     }
@@ -534,6 +535,7 @@
                 <td>
                     <span class="badge ${it.status === '출고완료' ? 'bg-success' : 'bg-primary'}">${it.status}</span>
                 </td>
+                <td><span class="badge ${it.international_status ? 'bg-warning text-dark' : 'bg-light text-muted border'}">${escapeHtml(it.international_status || '-')}</span></td>
                 <td class="small text-muted">${escapeHtml(it.worker || '-')}</td>
                 <td class="small text-muted">${it.updated_at ? it.updated_at.substring(0, 16).replace(/-/g, '/') : '-'}</td>
                 <td>

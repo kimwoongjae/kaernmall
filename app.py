@@ -129,6 +129,76 @@ def inventory_audit():
 def outbound_ready():
     return render_template("outbound_ready.html")
 
+@app.route("/picking")
+def picking():
+    return render_template("picking.html")
+
+@app.route("/api/picking/group/<group_number>")
+def api_picking_group(group_number):
+    group_number = str(group_number or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", group_number):
+        return jsonify({"success": False, "message": "올바른 그룹 바코드가 아닙니다."}), 400
+
+    conn = database.get_connection()
+    upload = conn.execute("SELECT content FROM international_shipping_upload WHERE id = 1").fetchone()
+    if not upload:
+        conn.close()
+        return jsonify({"success": False, "message": "국제배송요청 파일이 아직 업로드되지 않았습니다."}), 404
+
+    try:
+        text = bytes(upload["content"]).decode("utf-8-sig")
+        reader = csv.reader(io.StringIO(text, newline=""), delimiter="\t", quotechar='"', strict=True)
+        headers = next(reader, [])
+        group_index = next((i for i, name in enumerate(headers) if name.strip() == "그룹"), None)
+        number_index = next((i for i, name in enumerate(headers) if name.strip() == "고유번호"), None)
+        name_index = next((i for i, name in enumerate(headers) if name.strip() == "이름"), None)
+        intl_status_index = next((i for i, name in enumerate(headers) if name.strip() == "상태"), None)
+        if group_index is None or number_index is None:
+            conn.close()
+            return jsonify({"success": False, "message": "국제배송요청 파일에 그룹 또는 고유번호 열이 없습니다."}), 422
+
+        matched = []
+        for row in reader:
+            if len(row) <= max(group_index, number_index):
+                continue
+            if row[group_index].strip() != group_number:
+                continue
+            unique_number = row[number_index].strip()
+            if unique_number:
+                matched.append({
+                    "item_number": unique_number,
+                    "customer_name": row[name_index].strip() if name_index is not None and len(row) > name_index else "",
+                    "international_status": row[intl_status_index].strip() if intl_status_index is not None and len(row) > intl_status_index else "",
+                })
+    except (UnicodeDecodeError, csv.Error):
+        conn.close()
+        return jsonify({"success": False, "message": "국제배송요청 목록을 읽지 못했습니다."}), 500
+
+    if not matched:
+        conn.close()
+        return jsonify({"success": False, "message": f"국제배송요청 목록에서 그룹번호 {group_number}을 찾지 못했습니다."}), 404
+
+    inventory_numbers = list(dict.fromkeys(item["item_number"] for item in matched))
+    placeholders = ",".join("?" for _ in inventory_numbers)
+    stock_rows = conn.execute(
+        f"SELECT item_number, customer_name, location_code, status, worker FROM items WHERE item_number IN ({placeholders})",
+        inventory_numbers,
+    ).fetchall()
+    conn.close()
+    stock_by_number = {str(row["item_number"]): dict(row) for row in stock_rows}
+    results = []
+    for item in matched:
+        stock = stock_by_number.get(item["item_number"])
+        results.append({
+            **item,
+            "customer_name": (stock or {}).get("customer_name") or item["customer_name"],
+            "location_code": (stock or {}).get("location_code", ""),
+            "stock_status": (stock or {}).get("status", "재고 미등록"),
+            "worker": (stock or {}).get("worker", ""),
+        })
+
+    return jsonify({"success": True, "group_number": group_number, "count": len(results), "items": results})
+
 @app.route("/international-shipping")
 def international_shipping():
     conn = database.get_connection()
@@ -775,9 +845,35 @@ def api_inventory():
     sql += " ORDER BY updated_at DESC, item_number DESC"
 
     rows = conn.execute(sql, params).fetchall()
-    conn.close()
 
     items = [dict(row) for row in rows]
+
+    # 국제배송요청 TXT의 고유번호와 재고 접수번호를 맞춰 현재 상태를 함께 표시합니다.
+    shipping_status_by_number = {}
+    shipping_upload = conn.execute(
+        "SELECT content FROM international_shipping_upload WHERE id = 1"
+    ).fetchone()
+    if shipping_upload:
+        try:
+            shipping_text = bytes(shipping_upload["content"]).decode("utf-8-sig")
+            shipping_rows = csv.reader(
+                io.StringIO(shipping_text, newline=""), delimiter="\t", quotechar='"', strict=True
+            )
+            shipping_headers = next(shipping_rows, [])
+            number_index = next((i for i, name in enumerate(shipping_headers) if name.strip() == "고유번호"), None)
+            status_index = next((i for i, name in enumerate(shipping_headers) if name.strip() == "상태"), None)
+            if number_index is not None and status_index is not None:
+                for shipping_row in shipping_rows:
+                    if len(shipping_row) > max(number_index, status_index):
+                        number = shipping_row[number_index].strip()
+                        if number:
+                            shipping_status_by_number[number] = shipping_row[status_index].strip()
+        except (UnicodeDecodeError, csv.Error):
+            shipping_status_by_number = {}
+    conn.close()
+
+    for item in items:
+        item["international_status"] = shipping_status_by_number.get(str(item["item_number"]).strip(), "")
     return jsonify({"success": True, "items": items, "count": len(items)})
 
 

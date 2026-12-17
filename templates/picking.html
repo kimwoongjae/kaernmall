@@ -1,0 +1,161 @@
+{% extends "layout.html" %}
+{% block title %}피킹리스트 - 카에루몰 창고 시스템{% endblock %}
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/@taluks/html5-qrcode@2.4.0/html5-qrcode.min.js"></script>
+<style>
+    #pickingReader { width:100%; max-width:720px; margin:0 auto; overflow:hidden; border-radius:12px; background:#000; }
+    #pickingReader video { width:100% !important; height:auto !important; object-fit:contain; }
+    .pick-table-wrap { max-height:65vh; overflow:auto; }
+    .pick-table th { position:sticky; top:0; z-index:1; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="card p-3 p-md-4 mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <h1 class="h4 fw-bold mb-0"><i class="bi bi-upc-scan text-primary me-2"></i>피킹리스트</h1>
+        <span class="badge text-bg-primary fs-6" id="pickingCount">0개 그룹</span>
+    </div>
+    <p class="text-muted mb-3">전표 오른쪽의 그룹 바코드를 스캔하면 국제배송요청에서 고유번호를 찾고, 재고조회에서 접수번호와 보관자리를 연결합니다.</p>
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <button class="btn btn-primary fw-bold" id="pickingCameraButton" type="button" onclick="togglePickingCamera()"><i class="bi bi-camera-video me-1"></i>바코드 카메라 시작</button>
+        <button class="btn btn-outline-secondary" type="button" onclick="clearPickingList()"><i class="bi bi-trash me-1"></i>목록 비우기</button>
+    </div>
+    <div id="pickingReader" class="mb-3" style="display:none"></div>
+    <div class="input-group">
+        <span class="input-group-text"><i class="bi bi-upc"></i></span>
+        <input id="manualGroupNumber" class="form-control" inputmode="numeric" placeholder="그룹번호 직접 입력" onkeydown="if(event.key==='Enter'){event.preventDefault();addPickingGroup(this.value)}">
+        <button class="btn btn-outline-primary" type="button" onclick="addPickingGroup(document.getElementById('manualGroupNumber').value)">그룹 추가</button>
+    </div>
+    <div id="pickingMessage" class="small text-muted mt-2">바코드를 스캔하거나 그룹번호를 입력하세요.</div>
+</div>
+
+<div class="card p-2">
+    <div class="pick-table-wrap">
+        <table class="table table-sm table-hover align-middle mb-0 pick-table">
+            <thead class="table-dark"><tr><th>그룹번호</th><th>고객</th><th>접수번호</th><th>보관자리</th><th>재고상태</th><th>배송상태</th></tr></thead>
+            <tbody id="pickingRows"><tr><td colspan="6" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr></tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const PICKING_KEY = 'kaeru_picking_groups_v1';
+let pickingScanner = null;
+let pickingBusy = false;
+let pickingGroups = new Set(JSON.parse(localStorage.getItem(PICKING_KEY) || '[]'));
+
+async function togglePickingCamera() {
+    if (pickingScanner) { await stopPickingCamera(); return; }
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        setPickingMessage('카메라 사용을 위해 HTTPS 주소로 접속해주세요.', true);
+        return;
+    }
+    const reader = document.getElementById('pickingReader');
+    reader.style.display = 'block';
+    const formats = [Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39,
+        Html5QrcodeSupportedFormats.CODE_93, Html5QrcodeSupportedFormats.EAN_13,
+        Html5QrcodeSupportedFormats.EAN_8, Html5QrcodeSupportedFormats.ITF,
+        Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E];
+    pickingScanner = new Html5Qrcode('pickingReader', { formatsToSupport: formats });
+    try {
+        await pickingScanner.start({ facingMode: 'environment' }, {
+            fps: 10,
+            videoConstraints: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        }, value => {
+            if (pickingBusy) return;
+            pickingBusy = true;
+            addPickingGroup(value).finally(() => setTimeout(() => { pickingBusy = false; }, 900));
+        }, () => {});
+        document.getElementById('pickingCameraButton').innerHTML = '<i class="bi bi-stop-circle me-1"></i>카메라 정지';
+        setPickingMessage('그룹 바코드를 비춰주세요.');
+    } catch (error) {
+        pickingScanner = null;
+        reader.style.display = 'none';
+        setPickingMessage(`카메라를 시작하지 못했습니다: ${error}`, true);
+    }
+}
+
+async function stopPickingCamera() {
+    const scanner = pickingScanner;
+    pickingScanner = null;
+    if (scanner) { try { await scanner.stop(); scanner.clear(); } catch (_) {} }
+    document.getElementById('pickingReader').style.display = 'none';
+    document.getElementById('pickingCameraButton').innerHTML = '<i class="bi bi-camera-video me-1"></i>바코드 카메라 시작';
+}
+
+async function addPickingGroup(rawValue) {
+    const group = String(rawValue || '').trim().replace(/\s+/g, '');
+    if (!group) return;
+    if (pickingGroups.has(group)) {
+        setPickingMessage(`그룹 ${group}은 이미 목록에 있습니다.`);
+        document.getElementById('manualGroupNumber').value = '';
+        return;
+    }
+    setPickingMessage(`그룹 ${group} 조회 중...`);
+    try {
+        const response = await fetch(`/api/picking/group/${encodeURIComponent(group)}`);
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || '그룹 조회에 실패했습니다.');
+        pickingGroups.add(group);
+        localStorage.setItem(PICKING_KEY, JSON.stringify([...pickingGroups]));
+        renderPickingGroups();
+        setPickingMessage(`그룹 ${group}: 고유번호 ${data.count}건을 피킹 목록에 추가했습니다.`);
+    } catch (error) {
+        setPickingMessage(error.message, true);
+    }
+    document.getElementById('manualGroupNumber').value = '';
+}
+
+async function renderPickingGroups() {
+    const tbody = document.getElementById('pickingRows');
+    const groups = [...pickingGroups];
+    document.getElementById('pickingCount').textContent = `${groups.length}개 그룹`;
+    if (!groups.length) { tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr>'; return; }
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">피킹 정보를 불러오는 중...</td></tr>';
+    const results = await Promise.all(groups.map(async group => {
+        try {
+            const response = await fetch(`/api/picking/group/${encodeURIComponent(group)}`);
+            const data = await response.json();
+            return response.ok && data.success ? { group, items: data.items } : { group, error: data.message || '조회 실패' };
+        } catch (error) { return { group, error: error.message }; }
+    }));
+    tbody.replaceChildren();
+    results.forEach(result => {
+        if (result.error) {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `<td class="fw-bold">${escapePicking(result.group)}</td><td colspan="5" class="text-danger">${escapePicking(result.error)}</td>`;
+            tbody.appendChild(tr);
+            return;
+        }
+        result.items.forEach(item => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `<td class="fw-bold">${escapePicking(result.group)}</td><td>${escapePicking(item.customer_name || '-')}</td><td class="font-monospace fw-bold">${escapePicking(item.item_number)}</td><td><span class="badge text-bg-success fs-6">${escapePicking(formatPickLocation(item.location_code))}</span></td><td>${escapePicking(item.stock_status)}</td><td>${escapePicking(item.international_status || '-')}</td>`;
+            tbody.appendChild(tr);
+        });
+    });
+}
+
+function clearPickingList() {
+    pickingGroups.clear();
+    localStorage.removeItem(PICKING_KEY);
+    renderPickingGroups();
+    setPickingMessage('피킹 목록을 비웠습니다.');
+}
+function setPickingMessage(message, isError = false) {
+    const el = document.getElementById('pickingMessage');
+    el.textContent = message;
+    el.className = `small mt-2 ${isError ? 'text-danger' : 'text-muted'}`;
+}
+function escapePicking(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
+function formatPickLocation(code) {
+    const value = String(code || '').trim().toUpperCase();
+    const match = value.match(/^([A-Z0-9]+)-(\d+)-(\d+)-(\d+)$/);
+    if (match) return `${match[1]}${Number(match[2])}-${Number(match[3])}${Number(match[4]) ? `-${Number(match[4])}` : ''}`;
+    return value || '재고 미등록';
+}
+renderPickingGroups();
+</script>
+{% endblock %}
