@@ -24,13 +24,10 @@
         <div class="col-12 col-md-4">
             <div class="input-group">
                 <span class="input-group-text"><i class="bi bi-search"></i></span>
-                <input type="text" id="searchInput" class="form-control" placeholder="접수번호, 고객명, 작업자, 메모..." onkeyup="if(event.key==='Enter') loadInventory()">
+                <input type="text" id="searchInput" class="form-control" placeholder="접수번호, 고객명, 작업자, 보관자리, 메모 검색..." onkeyup="if(event.key==='Enter') loadInventory()">
                 <button class="btn btn-outline-secondary" type="button" onclick="clearInventorySearch()" title="검색어 지우기" aria-label="검색어 지우기"><i class="bi bi-x-lg"></i></button>
                 <button class="btn btn-outline-primary" type="button" onclick="openInventorySearchCamera()" title="QR 스캔 검색" aria-label="QR 스캔 검색"><i class="bi bi-camera-fill"></i></button>
             </div>
-        </div>
-        <div class="col-6 col-md-2">
-            <input type="search" id="locFilter" class="form-control" placeholder="보관자리 직접 입력" onkeydown="if(event.key==='Enter'){event.preventDefault();loadInventory()}">
         </div>
         <div class="col-6 col-md-2">
             <select id="statusFilter" class="form-select" onchange="loadInventory()">
@@ -128,12 +125,12 @@
                     <th style="width: 45px;">선택</th>
                     <th>접수번호</th>
                     <th>고객명</th>
-                    <th>메모</th>
                     <th>보관 자리</th>
                     <th>상태</th>
                     <th>현재상태</th>
                     <th>작업자</th>
                     <th>저장일시</th>
+                    <th>메모</th>
                     <th>관리</th>
                 </tr>
             </thead>
@@ -465,7 +462,6 @@
 
     function fetchInventoryData() {
         const q = document.getElementById('searchInput').value.trim();
-        const loc = document.getElementById('locFilter').value;
         const status = document.getElementById('statusFilter').value;
         let currentStatus = document.getElementById('currentStatusFilter').value;
         const startDate = document.getElementById('startDateFilter').value;
@@ -479,7 +475,7 @@
         if (selectAll) selectAll.checked = false;
         updateSelectedCount();
 
-        let url = `/api/inventory?q=${encodeURIComponent(q)}&location=${encodeURIComponent(loc)}&status=${encodeURIComponent(status)}`;
+        let url = `/api/inventory?q=${encodeURIComponent(q)}&status=${encodeURIComponent(status)}`;
         if (startDate) url += `&start_date=${encodeURIComponent(startDate)}`;
         if (endDate) url += `&end_date=${encodeURIComponent(endDate)}`;
 
@@ -496,7 +492,7 @@
                 currentInventoryData = items;
                 document.getElementById('totalCountBadge').innerText = `${items.length}건`;
 
-                if (allItems.length === 0 && !q && !loc && !startDate && !endDate) {
+                if (allItems.length === 0 && !q && !startDate && !endDate) {
                     // 서버 DB가 비어있는 경우 브라우저 로컬 저장소에서 데이터 자동 복원 및 즉시 표시
                     const localBackup = getLocalBackup();
                     if (localBackup.length > 0) {
@@ -550,7 +546,6 @@
                 </td>
                 <td class="fw-bold text-dark fs-6 font-monospace">${it.item_number}${bundleBadge}</td>
                 <td class="fw-bold text-primary">${escapeHtml(it.customer_name)}</td>
-                <td style="min-width:160px;max-width:300px;white-space:normal;overflow-wrap:anywhere" title="${escapeHtml(it.memo || '')}">${escapeHtml(it.memo || '-')}</td>
                 <td>
                     <span class="badge bg-success fs-6 px-3 py-2 fw-bold shadow-sm">
                         <i class="bi bi-geo-alt-fill me-1"></i>${formatLocationCode(it.location_code)}
@@ -562,6 +557,7 @@
                 <td><span class="badge" style="background-color:${currentStatusColor(it.international_status)};color:#fff">${escapeHtml(it.international_status || '-')}</span></td>
                 <td class="small text-muted">${escapeHtml(it.worker || '-')}</td>
                 <td class="small text-muted">${it.updated_at ? it.updated_at.substring(0, 16).replace(/-/g, '/') : '-'}</td>
+                <td style="min-width:160px;max-width:300px;white-space:normal;overflow-wrap:anywhere" title="${escapeHtml(it.memo || '')}">${escapeHtml(it.memo || '-')}</td>
                 <td>
                     <button class="btn btn-sm btn-outline-secondary py-0 me-1" onclick="openEditModal('${it.item_number}')">
                         <i class="bi bi-pencil me-1"></i>수정
