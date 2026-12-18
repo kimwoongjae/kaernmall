@@ -897,9 +897,9 @@ def api_inventory():
     # ── 번들 검색: query가 있으면 먼저 매칭되는 아이템들의 bundle_id를 수집 ──
     bundle_ids = set()
     if query:
-        bid_sql = "SELECT DISTINCT bundle_id FROM items WHERE bundle_id IS NOT NULL AND (item_number LIKE ? OR customer_name LIKE ? OR worker LIKE ?)"
+        bid_sql = "SELECT DISTINCT bundle_id FROM items WHERE bundle_id IS NOT NULL AND (item_number LIKE ? OR customer_name LIKE ? OR worker LIKE ? OR memo LIKE ?)"
         wildcard = f"%{query}%"
-        bid_rows = conn.execute(bid_sql, [wildcard, wildcard, wildcard]).fetchall()
+        bid_rows = conn.execute(bid_sql, [wildcard, wildcard, wildcard, wildcard]).fetchall()
         for r in bid_rows:
             if r["bundle_id"]:
                 bundle_ids.add(r["bundle_id"])
@@ -912,8 +912,9 @@ def api_inventory():
         params.append(status)
 
     if location:
-        sql += " AND location_code = ?"
-        params.append(location)
+        location_query = re.sub(r"[-\s]", "", location).upper()
+        sql += " AND REPLACE(REPLACE(UPPER(location_code), '-', ''), ' ', '') LIKE ?"
+        params.append(f"%{location_query}%")
 
     if start_date:
         sql += " AND date(updated_at) >= date(?)"
@@ -934,13 +935,13 @@ def api_inventory():
         if bundle_ids:
             # 직접 매칭 OR 같은 bundle_id를 가진 항목 모두 포함
             placeholders = ",".join(["?" for _ in bundle_ids])
-            sql += f" AND (item_number LIKE ? OR customer_name LIKE ? OR worker LIKE ? OR bundle_id IN ({placeholders}))"
+            sql += f" AND (item_number LIKE ? OR customer_name LIKE ? OR worker LIKE ? OR memo LIKE ? OR bundle_id IN ({placeholders}))"
             wildcard = f"%{query}%"
-            params.extend([wildcard, wildcard, wildcard] + list(bundle_ids))
+            params.extend([wildcard, wildcard, wildcard, wildcard] + list(bundle_ids))
         else:
-            sql += " AND (item_number LIKE ? OR customer_name LIKE ? OR worker LIKE ?)"
+            sql += " AND (item_number LIKE ? OR customer_name LIKE ? OR worker LIKE ? OR memo LIKE ?)"
             wildcard = f"%{query}%"
-            params.extend([wildcard, wildcard, wildcard])
+            params.extend([wildcard, wildcard, wildcard, wildcard])
 
     # 최신 입고/수정/출고 시각 순으로 보여줍니다. 묶음번호가 정렬을 앞서지 않게 합니다.
     sql += " ORDER BY updated_at DESC, item_number DESC"
