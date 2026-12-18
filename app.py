@@ -121,6 +121,51 @@ def inventory():
     conn.close()
     return render_template("inventory.html", locations=locations)
 
+@app.route("/api/inventory/<item_number>/status-history")
+def api_inventory_status_history(item_number):
+    number = str(item_number or "").strip()
+    if not number:
+        return jsonify({"success": False, "message": "접수번호를 확인해주세요."}), 400
+    conn = database.get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT status, group_number, recorded_at, source_filename "
+            "FROM item_status_history WHERE item_number = ? ORDER BY id",
+            (number,),
+        ).fetchall()
+        # 기능 적용 전 저장되어 있던 현재상태를 이력의 기준점으로 한 번 등록한다.
+        if not rows:
+            saved = conn.execute(
+                "SELECT filename, content, uploaded_at FROM international_shipping_upload WHERE id = 1"
+            ).fetchone()
+            if saved:
+                try:
+                    text = bytes(saved["content"]).decode("utf-8-sig")
+                    reader = csv.reader(io.StringIO(text, newline=""), delimiter="\t", quotechar='"', strict=True)
+                    headers = next(reader, [])
+                    number_index = next((i for i, name in enumerate(headers) if name.strip() == "고유번호"), None)
+                    group_index = next((i for i, name in enumerate(headers) if name.strip() == "그룹"), None)
+                    status_index = next((i for i, name in enumerate(headers) if name.strip() == "상태"), None)
+                    if number_index is not None and status_index is not None:
+                        for row in reader:
+                            if len(row) > max(number_index, status_index) and row[number_index].strip() == number and row[status_index].strip():
+                                conn.execute(
+                                    "INSERT OR IGNORE INTO item_status_history "
+                                    "(item_number, group_number, status, recorded_at, source_filename) VALUES (?, ?, ?, ?, ?)",
+                                    (number, row[group_index].strip() if group_index is not None and len(row) > group_index else "",
+                                     row[status_index].strip(), saved["uploaded_at"], saved["filename"]),
+                                )
+                        conn.commit()
+                        rows = conn.execute(
+                            "SELECT status, group_number, recorded_at, source_filename "
+                            "FROM item_status_history WHERE item_number = ? ORDER BY id", (number,)
+                        ).fetchall()
+                except (UnicodeDecodeError, csv.Error):
+                    pass
+        return jsonify({"success": True, "item_number": number, "history": [dict(row) for row in rows]})
+    finally:
+        conn.close()
+
 @app.route("/audit")
 def inventory_audit():
     return render_template("audit.html")
@@ -332,6 +377,8 @@ def upload_international_shipping():
     if len(parsed) < 2 or not parsed[0] or not any(header.strip() == "고유번호" for header in parsed[0]):
         return redirect(url_for("international_shipping", error="파일 형식이 맞지 않습니다. 첫 행에 고유번호 등 원본 제목 행이 있어야 합니다."))
     group_index = next((index for index, header in enumerate(parsed[0]) if header.strip() == "그룹"), None)
+    number_index = next((index for index, header in enumerate(parsed[0]) if header.strip() == "고유번호"), None)
+    status_index = next((index for index, header in enumerate(parsed[0]) if header.strip() == "상태"), None)
     if group_index is None:
         return redirect(url_for("international_shipping", error="그룹번호 기준으로 반영하려면 파일에 '그룹' 열이 있어야 합니다."))
     width = len(parsed[0])
@@ -345,9 +392,10 @@ def upload_international_shipping():
 
     conn = database.get_connection()
     try:
-        old = conn.execute("SELECT content FROM international_shipping_upload WHERE id = 1").fetchone()
+        old = conn.execute("SELECT content, filename, uploaded_at FROM international_shipping_upload WHERE id = 1").fetchone()
         merged_rows = []
         updated_groups, new_groups = set(), set()
+        old_rows = []
         if old:
             try:
                 old_text = bytes(old["content"]).decode("utf-8-sig")
@@ -392,6 +440,48 @@ def upload_international_shipping():
             "filename=excluded.filename, content=excluded.content, uploaded_at=excluded.uploaded_at, row_count=excluded.row_count",
             (uploaded.filename, sqlite3.Binary(stored_content), database.local_now_str(), row_count),
         )
+        # 기존 업로드를 새 파일로 덮기 전에 현재 상태를 이력의 시작점으로 저장한다.
+        # 기능 적용 전에 존재하던 항목도 이후 단계 변화와 함께 볼 수 있다.
+        if number_index is not None and status_index is not None:
+            latest_status = {}
+            for row in old_rows:
+                item_number = row[number_index].strip() if len(row) > number_index else ""
+                status_value = row[status_index].strip() if len(row) > status_index else ""
+                group_value = row[group_index].strip() if len(row) > group_index else ""
+                if not item_number or not status_value or item_number in latest_status:
+                    continue
+                previous = conn.execute(
+                    "SELECT status FROM item_status_history WHERE item_number = ? ORDER BY id DESC LIMIT 1",
+                    (item_number,),
+                ).fetchone()
+                latest_status[item_number] = previous["status"] if previous else None
+                if latest_status[item_number] is None:
+                    conn.execute(
+                        "INSERT INTO item_status_history "
+                        "(item_number, group_number, status, recorded_at, source_filename) VALUES (?, ?, ?, ?, ?)",
+                        (item_number, group_value, status_value, old["uploaded_at"], old["filename"]),
+                    )
+                    latest_status[item_number] = status_value
+            # 상태가 실제로 달라진 순간만 이력으로 남겨 중복 업로드로 이력이 불어나지 않게 한다.
+            for row in incoming_rows:
+                item_number = row[number_index].strip() if len(row) > number_index else ""
+                status_value = row[status_index].strip() if len(row) > status_index else ""
+                group_value = row[group_index].strip() if len(row) > group_index else ""
+                if not item_number or not status_value:
+                    continue
+                if item_number not in latest_status:
+                    previous = conn.execute(
+                        "SELECT status FROM item_status_history WHERE item_number = ? ORDER BY id DESC LIMIT 1",
+                        (item_number,),
+                    ).fetchone()
+                    latest_status[item_number] = previous["status"] if previous else None
+                if latest_status[item_number] != status_value:
+                    conn.execute(
+                        "INSERT INTO item_status_history "
+                        "(item_number, group_number, status, recorded_at, source_filename) VALUES (?, ?, ?, ?, ?)",
+                        (item_number, group_value, status_value, database.local_now_str(), uploaded.filename),
+                    )
+                    latest_status[item_number] = status_value
         conn.commit()
     finally:
         conn.close()

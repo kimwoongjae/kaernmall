@@ -141,6 +141,21 @@
     </div>
 </div>
 
+<div class="modal fade" id="statusHistoryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold"><i class="bi bi-clock-history me-2"></i>진행상황</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="닫기"></button>
+            </div>
+            <div class="modal-body">
+                <div class="fw-bold mb-3">접수번호 <span id="statusHistoryItemNumber" class="font-monospace"></span></div>
+                <div id="statusHistoryContent" class="text-muted">내역을 불러오는 중입니다...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- 상품 정보 수정 모달 -->
 <div class="modal fade" id="editModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
@@ -562,8 +577,8 @@
                     <button class="btn btn-sm btn-outline-secondary py-0 me-1" onclick="openEditModal('${it.item_number}')">
                         <i class="bi bi-pencil me-1"></i>수정
                     </button>
-                    <button class="btn btn-sm btn-outline-primary py-0 me-1" onclick="openMoveModal('${it.item_number}', '${it.location_code}')">
-                        이동
+                    <button class="btn btn-sm btn-outline-info py-0 me-1" onclick="openStatusHistory('${it.item_number}')">
+                        <i class="bi bi-clock-history me-1"></i>진행상황
                     </button>
                     <button class="btn btn-sm btn-outline-danger py-0" onclick="deleteSingleItem('${it.item_number}')">
                         삭제
@@ -717,6 +732,33 @@
         document.getElementById('editStatus').value = item.status;
 
         new bootstrap.Modal(document.getElementById('editModal')).show();
+    }
+
+    async function openStatusHistory(itemNum) {
+        document.getElementById('statusHistoryItemNumber').textContent = itemNum;
+        const content = document.getElementById('statusHistoryContent');
+        content.innerHTML = '<div class="text-muted">내역을 불러오는 중입니다...</div>';
+        new bootstrap.Modal(document.getElementById('statusHistoryModal')).show();
+        try {
+            const response = await fetch(`/api/inventory/${encodeURIComponent(itemNum)}/status-history`);
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.message || '진행상황을 불러오지 못했습니다.');
+            if (!data.history.length) {
+                content.innerHTML = '<div class="alert alert-light mb-0">현재상태 업로드 내역이 없습니다. 다음 업로드부터 상태 변경 이력이 저장됩니다.</div>';
+                return;
+            }
+            content.innerHTML = `<div class="list-group">${data.history.map((entry, index) => `
+                <div class="list-group-item">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge ${index === data.history.length - 1 ? 'text-bg-primary' : 'text-bg-secondary'}">${index + 1}</span>
+                        <strong>${escapeHtml(entry.status)}</strong>
+                    </div>
+                    <div class="small text-muted mt-1">${escapeHtml(entry.recorded_at || '')}${entry.group_number ? ` · 그룹 ${escapeHtml(entry.group_number)}` : ''}</div>
+                    ${entry.source_filename ? `<div class="small text-muted">파일: ${escapeHtml(entry.source_filename)}</div>` : ''}
+                </div>`).join('')}</div>`;
+        } catch (error) {
+            content.innerHTML = `<div class="alert alert-danger mb-0">${escapeHtml(error.message)}</div>`;
+        }
     }
 
     function saveItemEdit() {

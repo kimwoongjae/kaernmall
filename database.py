@@ -209,6 +209,19 @@ def init_db():
             )
         """)
 
+        # 현재상태 TXT 업로드에서 접수번호별 상태 변경 이력을 보존합니다.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS item_status_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_number TEXT NOT NULL,
+                group_number TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL,
+                recorded_at TEXT NOT NULL,
+                source_filename TEXT NOT NULL DEFAULT ''
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_item_status_history_item_id ON item_status_history(item_number, id)")
+
         # 작업자별로 독립된 피킹 그룹 목록을 저장합니다.
         conn.execute("""
             CREATE TABLE IF NOT EXISTS picking_groups (
