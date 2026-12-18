@@ -104,6 +104,7 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 item_number TEXT NOT NULL UNIQUE,
                 customer_name TEXT NOT NULL,
+                memo TEXT NOT NULL DEFAULT '',
                 location_code TEXT NOT NULL,
                 status TEXT DEFAULT '보관중',
                 worker TEXT DEFAULT '작업자',
@@ -119,6 +120,10 @@ def init_db():
             conn.execute("SELECT bundle_id FROM items LIMIT 1")
         except Exception:
             conn.execute("ALTER TABLE items ADD COLUMN bundle_id TEXT DEFAULT NULL")
+        try:
+            conn.execute("SELECT memo FROM items LIMIT 1")
+        except Exception:
+            conn.execute("ALTER TABLE items ADD COLUMN memo TEXT NOT NULL DEFAULT ''")
 
         # 3. 스캔 및 이력 로그 테이블
         conn.execute("""

@@ -133,6 +133,7 @@
                     <th style="width: 45px;">선택</th>
                     <th>접수번호</th>
                     <th>고객명</th>
+                    <th>메모</th>
                     <th>보관 자리</th>
                     <th>상태</th>
                     <th>현재상태</th>
@@ -142,7 +143,7 @@
                 </tr>
             </thead>
             <tbody id="inventoryTableBody">
-                <tr><td colspan="9" class="py-5 text-muted">데이터를 불러오는 중입니다...</td></tr>
+                <tr><td colspan="10" class="py-5 text-muted">데이터를 불러오는 중입니다...</td></tr>
             </tbody>
         </table>
     </div>
@@ -165,6 +166,10 @@
                 <div class="mb-3">
                     <label class="form-label fw-bold small">고객명</label>
                     <input type="text" id="editCustomerName" class="form-control">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold small" for="editMemo">메모</label>
+                    <textarea id="editMemo" class="form-control" rows="3" maxlength="2000" placeholder="상품 관련 메모를 입력하세요"></textarea>
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">보관 자리 (선반 위치)</label>
@@ -472,7 +477,7 @@
         const endDate = document.getElementById('endDateFilter').value;
 
         const tbody = document.getElementById('inventoryTableBody');
-        tbody.innerHTML = `<tr><td colspan="9" class="py-4 text-muted"><div class="spinner-border spinner-border-sm text-primary me-2"></div>조회 중...</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="10" class="py-4 text-muted"><div class="spinner-border spinner-border-sm text-primary me-2"></div>조회 중...</td></tr>`;
 
         // 전체 선택 체크박스 해제
         const selectAll = document.getElementById('selectAllCheck');
@@ -507,14 +512,14 @@
                         currentInventoryData = localItems;
                         document.getElementById('totalCountBadge').innerText = `${localItems.length}건 (로컬보관)`;
                         if (localItems.length > 0) renderTableRows(localItems);
-                        else tbody.innerHTML = `<tr><td colspan="9" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
+                        else tbody.innerHTML = `<tr><td colspan="10" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
                         checkAndSyncLocalBackup(0);
                         return;
                     }
                 }
 
                 if (items.length === 0) {
-                    tbody.innerHTML = `<tr><td colspan="9" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="10" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
                     return;
                 }
 
@@ -531,9 +536,9 @@
                     currentInventoryData = localItems;
                     document.getElementById('totalCountBadge').innerText = `${localItems.length}건 (오프라인)`;
                     if (localItems.length > 0) renderTableRows(localItems);
-                    else tbody.innerHTML = `<tr><td colspan="9" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
+                    else tbody.innerHTML = `<tr><td colspan="10" class="py-5 text-muted"><i class="bi bi-inbox fs-3 d-block mb-1"></i>조회된 상품이 없습니다.</td></tr>`;
                 } else {
-                    tbody.innerHTML = `<tr><td colspan="9" class="py-4 text-danger">조회 오류: ${err}</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="10" class="py-4 text-danger">조회 오류: ${err}</td></tr>`;
                 }
             });
     }
@@ -550,6 +555,7 @@
                 </td>
                 <td class="fw-bold text-dark fs-6 font-monospace">${it.item_number}${bundleBadge}</td>
                 <td class="fw-bold text-primary">${escapeHtml(it.customer_name)}</td>
+                <td style="min-width:160px;max-width:300px;white-space:normal;overflow-wrap:anywhere" title="${escapeHtml(it.memo || '')}">${escapeHtml(it.memo || '-')}</td>
                 <td>
                     <span class="badge bg-success fs-6 px-3 py-2 fw-bold shadow-sm">
                         <i class="bi bi-geo-alt-fill me-1"></i>${formatLocationCode(it.location_code)}
@@ -715,6 +721,7 @@
         document.getElementById('editOldNumber').value = item.item_number;
         document.getElementById('editItemNumber').value = item.item_number;
         document.getElementById('editCustomerName').value = item.customer_name;
+        document.getElementById('editMemo').value = item.memo || '';
         document.getElementById('editLocationCode').value = item.location_code;
         document.getElementById('editStatus').value = item.status;
 
@@ -725,6 +732,7 @@
         const oldNum = document.getElementById('editOldNumber').value;
         const newNum = document.getElementById('editItemNumber').value.trim();
         const cust = document.getElementById('editCustomerName').value.trim();
+        const memo = document.getElementById('editMemo').value.trim();
         const loc = document.getElementById('editLocationCode').value.trim();
         const status = document.getElementById('editStatus').value;
         const worker = localStorage.getItem('km_worker') || '관리자';
@@ -741,6 +749,7 @@
                 old_number: oldNum,
                 item_number: newNum,
                 customer_name: cust,
+                memo: memo,
                 location_code: loc,
                 status: status,
                 worker: worker
@@ -755,6 +764,7 @@
                 saveLocalBackup([{
                     item_number: newNum,
                     customer_name: cust,
+                    memo: memo,
                     location_code: loc,
                     status: status,
                     worker: worker

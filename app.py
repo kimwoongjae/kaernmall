@@ -1428,6 +1428,7 @@ def api_item_update():
     old_number = str(data.get("old_number", "")).strip()
     new_number = str(data.get("item_number", "")).strip()
     customer_name = str(data.get("customer_name", "")).strip()
+    memo = str(data.get("memo", "")).strip()
     location_code = str(data.get("location_code", "")).strip().upper()
     status = str(data.get("status", "보관중")).strip()
     worker = str(data.get("worker", "관리자")).strip()
@@ -1450,9 +1451,9 @@ def api_item_update():
             conn.execute("DELETE FROM deleted_items WHERE item_number = ?", (new_number,))
             conn.execute("""
                 UPDATE items
-                SET item_number = ?, customer_name = ?, location_code = ?, status = ?, worker = ?, updated_at = ?
+                SET item_number = ?, customer_name = ?, memo = ?, location_code = ?, status = ?, worker = ?, updated_at = ?
                 WHERE item_number = ?
-            """, (new_number, customer_name, location_code, status, worker, now_str, old_number))
+            """, (new_number, customer_name, memo, location_code, status, worker, now_str, old_number))
 
             conn.execute("""
                 INSERT INTO scan_logs (item_number, customer_name, location_code, action, worker, created_at)
@@ -1483,6 +1484,7 @@ def api_inventory_sync():
         for it in items:
             num = str(it.get("item_number", "")).strip()
             cust = str(it.get("customer_name", "고객")).strip()
+            memo = str(it.get("memo", "")).strip()
             loc = str(it.get("location_code", "")).strip().upper()
             status = str(it.get("status", "보관중")).strip()
             worker = str(it.get("worker", "작업자")).strip()
@@ -1505,9 +1507,9 @@ def api_inventory_sync():
                     skipped_deleted_count += 1
                     continue
                 conn.execute("""
-                    INSERT INTO items (item_number, customer_name, location_code, status, worker, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, (num, cust, loc, status, worker, updated_at, updated_at))
+                    INSERT INTO items (item_number, customer_name, memo, location_code, status, worker, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, (num, cust, memo, loc, status, worker, updated_at, updated_at))
                 synced_count += 1
 
     conn.close()
