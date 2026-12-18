@@ -136,6 +136,7 @@ def picking():
 @app.route("/api/picking/group/<group_number>")
 def api_picking_group(group_number):
     group_number = str(group_number or "").strip()
+    worker = _picking_worker(request.args.get("worker"))
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", group_number):
         return jsonify({"success": False, "message": "올바른 그룹 바코드가 아닙니다."}), 400
 
@@ -184,6 +185,13 @@ def api_picking_group(group_number):
         f"SELECT item_number, customer_name, location_code, status, worker FROM items WHERE item_number IN ({placeholders})",
         inventory_numbers,
     ).fetchall()
+    checked_numbers = set()
+    if worker:
+        checked_rows = conn.execute(
+            "SELECT item_number FROM picking_checks WHERE worker = ? AND group_number = ?",
+            (worker, group_number),
+        ).fetchall()
+        checked_numbers = {str(row["item_number"]) for row in checked_rows}
     conn.close()
     stock_by_number = {str(row["item_number"]): dict(row) for row in stock_rows}
     results = []
@@ -195,6 +203,7 @@ def api_picking_group(group_number):
             "location_code": (stock or {}).get("location_code", ""),
             "stock_status": (stock or {}).get("status", "재고 미등록"),
             "worker": (stock or {}).get("worker", ""),
+            "picked": item["item_number"] in checked_numbers,
         })
 
     return jsonify({"success": True, "group_number": group_number, "count": len(results), "items": results})
@@ -245,10 +254,44 @@ def api_picking_groups():
                 "DELETE FROM picking_groups WHERE worker = ? AND group_number = ?",
                 (worker, group_number),
             )
+            conn.execute(
+                "DELETE FROM picking_checks WHERE worker = ? AND group_number = ?",
+                (worker, group_number),
+            )
         else:
             conn.execute("DELETE FROM picking_groups WHERE worker = ?", (worker,))
+            conn.execute("DELETE FROM picking_checks WHERE worker = ?", (worker,))
         conn.commit()
         return jsonify({"success": True, "worker": worker})
+    finally:
+        conn.close()
+
+
+@app.route("/api/picking/check", methods=["POST"])
+def api_picking_check():
+    payload = request.get_json(silent=True) or {}
+    worker = _picking_worker(payload.get("worker"))
+    group_number = str(payload.get("group_number") or "").strip()
+    item_number = str(payload.get("item_number") or "").strip()
+    checked = bool(payload.get("checked"))
+    if not worker or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", group_number) or not item_number:
+        return jsonify({"success": False, "message": "피킹 확인 정보를 확인해주세요."}), 400
+
+    conn = database.get_connection()
+    try:
+        if checked:
+            conn.execute(
+                "INSERT OR IGNORE INTO picking_checks (worker, group_number, item_number, checked_at) VALUES (?, ?, ?, ?)",
+                (worker, group_number, item_number, database.local_now_str()),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM picking_checks WHERE worker = ? AND group_number = ? AND item_number = ?",
+                (worker, group_number, item_number),
+            )
+        conn.commit()
+        return jsonify({"success": True, "worker": worker, "group_number": group_number,
+                        "item_number": item_number, "checked": checked})
     finally:
         conn.close()
 

@@ -56,8 +56,8 @@
 <div class="card p-2">
     <div class="pick-table-wrap">
         <table class="table table-sm table-hover align-middle mb-0 pick-table">
-            <thead class="table-dark"><tr><th>그룹번호</th><th>고객</th><th>접수번호</th><th>보관자리</th><th>재고상태</th></tr></thead>
-            <tbody id="pickingRows"><tr><td colspan="5" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr></tbody>
+            <thead class="table-dark"><tr><th>그룹번호</th><th>고객</th><th>접수번호</th><th>보관자리</th><th>재고상태</th><th class="text-end">피킹 확인</th></tr></thead>
+            <tbody id="pickingRows"><tr><td colspan="6" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr></tbody>
         </table>
     </div>
 </div>
@@ -143,11 +143,12 @@ async function renderPickingGroups() {
     const tbody = document.getElementById('pickingRows');
     const groups = [...pickingGroups];
     document.getElementById('pickingCount').textContent = `${groups.length}개 그룹`;
-    if (!groups.length) { tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr>'; return; }
-    tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">피킹 정보를 불러오는 중...</td></tr>';
+    if (!groups.length) { tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr>'; return; }
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">피킹 정보를 불러오는 중...</td></tr>';
+    const worker = getWorkerName();
     const results = await Promise.all(groups.map(async group => {
         try {
-            const response = await fetch(`/api/picking/group/${encodeURIComponent(group)}`);
+            const response = await fetch(`/api/picking/group/${encodeURIComponent(group)}?worker=${encodeURIComponent(worker)}`);
             const data = await response.json();
             return response.ok && data.success ? { group, items: data.items } : { group, error: data.message || '조회 실패' };
         } catch (error) { return { group, error: error.message }; }
@@ -171,9 +172,12 @@ async function renderPickingGroups() {
     displayRows.forEach(item => {
         const tr = document.createElement('tr');
         if (item.error) {
-            tr.innerHTML = `<td class="fw-bold">${escapePicking(item.group_number)}</td><td colspan="4" class="text-danger">${escapePicking(item.error)}</td>`;
+            tr.innerHTML = `<td class="fw-bold">${escapePicking(item.group_number)}</td><td colspan="5" class="text-danger">${escapePicking(item.error)}</td>`;
         } else {
-            tr.innerHTML = `<td class="fw-bold">${escapePicking(item.group_number)}</td><td>${escapePicking(item.customer_name || '-')}</td><td class="font-monospace fw-bold">${escapePicking(item.item_number)}</td><td><span class="badge text-bg-success fs-6">${escapePicking(formatPickLocation(item.location_code))}</span></td><td>${escapePicking(item.stock_status)}</td>`;
+            if (item.picked) tr.classList.add('table-primary');
+            const groupAttr = escapePicking(item.group_number);
+            const itemAttr = escapePicking(item.item_number);
+            tr.innerHTML = `<td class="fw-bold">${groupAttr}</td><td>${escapePicking(item.customer_name || '-')}</td><td class="font-monospace fw-bold">${itemAttr}</td><td><span class="badge text-bg-success fs-6">${escapePicking(formatPickLocation(item.location_code))}</span></td><td>${escapePicking(item.stock_status)}</td><td class="text-end"><button class="btn btn-sm ${item.picked ? 'btn-primary' : 'btn-outline-primary'} fw-bold" type="button" onclick="setPickingChecked('${groupAttr}','${itemAttr}',${!item.picked})">${item.picked ? '✓ 피킹 완료' : '확인'}</button></td>`;
         }
         tbody.appendChild(tr);
     });
@@ -201,6 +205,22 @@ async function loadPickingGroups() {
     }
     pickingGroups = new Set(data.groups.map(row => row.group_number));
     renderPickingGroups();
+}
+
+async function setPickingChecked(group, itemNumber, checked) {
+    const worker = getWorkerName();
+    try {
+        const response = await fetch('/api/picking/check', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ worker, group_number: group, item_number: itemNumber, checked })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || '피킹 확인 저장에 실패했습니다.');
+        setPickingMessage(`${itemNumber} ${checked ? '피킹 완료로 확인했습니다.' : '확인 표시를 해제했습니다.'}`);
+        await renderPickingGroups();
+    } catch (error) {
+        setPickingMessage(error.message, true);
+    }
 }
 
 async function clearPickingList() {
