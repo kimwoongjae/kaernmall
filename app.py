@@ -332,6 +332,35 @@ def api_assistant_chat():
             "model": "DB 직접 집계",
         })
 
+    # 접수번호 검색은 모델 호출 없이 DB 조회 결과를 바로 반환해 AI 장애와 무관하게 쓸 수 있게 한다.
+    requested_numbers = list(dict.fromkeys(re.findall(r"(?<!\d)\d{4,10}(?!\d)", question)))
+    if requested_numbers:
+        if not context["items"]:
+            answer = "재고조회 DB에서 해당 접수번호를 찾지 못했습니다."
+        else:
+            item_answers = []
+            for item in context["items"]:
+                lines = [
+                    f"접수번호 {item['item_number']}",
+                    f"고객명: {item.get('customer_name') or '미등록'}",
+                    f"보관자리: {item.get('location_code') or '미등록'}",
+                    f"재고 상태: {item.get('status') or '미등록'}",
+                    f"현재 배송 상태: {item.get('current_shipping_status') or '현재상태업로드 자료에 없음'}",
+                ]
+                history = item.get("shipping_history") or []
+                if history:
+                    lines.append("진행 이력: " + " → ".join(
+                        f"{entry['status']} ({entry['at']})" for entry in history
+                    ))
+                item_answers.append("\n".join(lines))
+            answer = "\n\n".join(item_answers)
+        return jsonify({
+            "success": True,
+            "answer": answer,
+            "matched_count": context["matched_count"],
+            "model": "DB 직접 조회",
+        })
+
     if not CF_ACCOUNT_ID or not CF_API_TOKEN:
         return jsonify({
             "success": False,
