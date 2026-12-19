@@ -30,6 +30,7 @@
             <button id="assistantSend" class="btn btn-primary fw-bold px-3" type="submit"><i class="bi bi-send-fill me-1"></i>전송</button>
         </form>
         <div id="assistantStatus" class="small text-muted mt-2">창고 DB를 검색한 뒤 Cloudflare AI가 답변합니다.</div>
+        <div class="small text-muted">대화 기록은 이 브라우저에 저장되며, 다른 컴퓨터와 공유되지 않습니다.</div>
     </div>
 </div>
 {% endblock %}
@@ -40,15 +41,46 @@ const assistantQuestion = document.getElementById('assistantQuestion');
 const assistantMessages = document.getElementById('assistantMessages');
 const assistantStatus = document.getElementById('assistantStatus');
 const assistantSend = document.getElementById('assistantSend');
+const assistantHistoryKey = 'kaeruWarehouseAssistantHistoryV1';
 
-function addAssistantMessage(text, kind) {
+function saveAssistantHistory() {
+    try {
+        const history = Array.from(assistantMessages.children).map(node => ({
+            kind: node.classList.contains('assistant-user') ? 'user' : 'assistant',
+            text: node.textContent || ''
+        })).slice(-100);
+        localStorage.setItem(assistantHistoryKey, JSON.stringify(history));
+    } catch (error) {
+        // 대화 사용은 브라우저 저장 공간을 사용할 수 없어도 계속 가능해야 합니다.
+    }
+}
+
+function loadAssistantHistory() {
+    try {
+        const history = JSON.parse(localStorage.getItem(assistantHistoryKey) || '[]');
+        if (!Array.isArray(history) || history.length === 0) return;
+        assistantMessages.replaceChildren();
+        history.slice(-100).forEach(entry => {
+            if (entry && typeof entry.text === 'string' && ['user', 'assistant'].includes(entry.kind)) {
+                addAssistantMessage(entry.text, entry.kind, false);
+            }
+        });
+    } catch (error) {
+        // 저장 기록이 없거나 손상된 경우 기본 안내 메시지를 보여줍니다.
+    }
+}
+
+function addAssistantMessage(text, kind, persist = true) {
     const node = document.createElement('div');
     node.className = `assistant-message ${kind === 'user' ? 'assistant-user' : 'assistant-bot'}`;
     node.textContent = text;
     assistantMessages.appendChild(node);
     assistantMessages.scrollTop = assistantMessages.scrollHeight;
+    if (persist) saveAssistantHistory();
     return node;
 }
+
+loadAssistantHistory();
 
 assistantForm.addEventListener('submit', async event => {
     event.preventDefault();
@@ -71,11 +103,13 @@ assistantForm.addEventListener('submit', async event => {
         const data = await response.json();
         if (!response.ok || !data.success) throw new Error(data.message || 'AI 응답을 받지 못했습니다.');
         pending.textContent = data.answer;
+        saveAssistantHistory();
         assistantStatus.textContent = data.matched_count
             ? `관련 재고 ${data.matched_count}건을 확인했습니다.`
             : '관련 재고 항목이 검색되지 않았습니다. 전체 집계와 질문을 함께 확인해주세요.';
     } catch (error) {
         pending.textContent = `답변 오류: ${error.message}`;
+        saveAssistantHistory();
         assistantStatus.textContent = '잠시 후 다시 시도해주세요.';
     } finally {
         assistantSend.disabled = false;
