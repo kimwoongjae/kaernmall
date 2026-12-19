@@ -5,6 +5,7 @@ __pycache__/
 *.pyo
 *.pyd
 .env
+cloudflare_ai.txt
 *.log
 public_url.txt
 telegram_api.txt

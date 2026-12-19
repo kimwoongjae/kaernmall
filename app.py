@@ -24,8 +24,31 @@ app.jinja_env.globals["display_location_code"] = database.display_location_code
 app.jinja_env.globals["location_zone_code"] = database.location_zone_code
 
 LOCATION_DIMENSION_DEFAULTS = {"rack": True, "floor": True, "box": True}
-CF_ACCOUNT_ID = os.environ.get("CF_ACCOUNT_ID", "").strip()
-CF_API_TOKEN = os.environ.get("CF_API_TOKEN", "").strip()
+
+
+def _load_cloudflare_ai_settings():
+    """Read Cloudflare credentials from the host-only data file or environment."""
+    db_path = os.environ.get("WAREHOUSE_DB_PATH")
+    data_dir = os.path.dirname(os.path.abspath(db_path)) if db_path else os.path.dirname(os.path.abspath(__file__))
+    config_path = os.path.join(data_dir, "cloudflare_ai.txt")
+    file_values = {}
+    try:
+        with open(config_path, "r", encoding="utf-8-sig") as config_file:
+            for line in config_file:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                file_values[key.strip()] = value.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return (
+        os.environ.get("CF_ACCOUNT_ID", "").strip() or file_values.get("CF_ACCOUNT_ID", ""),
+        os.environ.get("CF_API_TOKEN", "").strip() or file_values.get("CF_API_TOKEN", ""),
+    )
+
+
+CF_ACCOUNT_ID, CF_API_TOKEN = _load_cloudflare_ai_settings()
 CF_AI_MODELS = [
     "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
     "@cf/meta/llama-4-scout-17b-16e-instruct",
