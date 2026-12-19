@@ -223,7 +223,7 @@ def _assistant_inventory_context(question):
                     "ORDER BY updated_at DESC", (f"%{location_term}%",)
                 ).fetchall()]
             else:
-                stop_words = {"재고", "상품", "어디", "현재", "상태", "현재상태", "진행", "상황", "알려줘", "알려", "찾아줘", "찾아", "몇개", "몇건", "건은", "전체", "보관", "자리", "고객", "이름", "확인", "해주세요", "있어", "있나요", "뭐야", "목록", "못봐", "못보냐고", "봐", "볼수", "건수", "별로", "비슷", "비슷한", "유사", "유사한", "번호", "접수번호", "고유번호", "검색", "이랑"}
+                stop_words = {"재고", "상품", "어디", "현재", "상태", "현재상태", "진행", "상황", "알려줘", "알려", "찾아줘", "찾아", "몇개", "몇건", "몇개있어", "몇건있어", "몇건이야", "건있어", "건은", "전체", "보관", "자리", "고객", "이름", "확인", "해주세요", "있어", "있나요", "뭐야", "목록", "못봐", "못보냐고", "봐", "볼수", "건수", "별로", "비슷", "비슷한", "유사", "유사한", "번호", "접수번호", "고유번호", "검색", "이랑"}
                 search_words = []
                 for word in re.findall(r"[A-Za-z0-9가-힣]{2,}", question):
                     if word in stop_words or word.isdigit():
@@ -462,6 +462,26 @@ def api_assistant_chat():
             "answer": answer,
             "matched_count": context["matched_count"],
             "model": "DB 직접 조회",
+        })
+
+    asks_for_count = any(term in re.sub(r"\s+", "", question) for term in ("몇건", "몇개", "건수", "몇개있어", "몇건있어"))
+    if asks_for_count and context["items"] and not context.get("fuzzy_match"):
+        name_counts = {}
+        for item in context["items"]:
+            name = str(item.get("customer_name") or "미등록")
+            name_counts[name] = name_counts.get(name, 0) + 1
+        if len(name_counts) == 1:
+            name, count = next(iter(name_counts.items()))
+            answer = f"{name} 고객의 재고는 {count}건입니다."
+        else:
+            answer = f"검색된 재고는 총 {len(context['items'])}건입니다.\n" + "\n".join(
+                f"{name}: {count}건" for name, count in sorted(name_counts.items())
+            )
+        return jsonify({
+            "success": True,
+            "answer": answer,
+            "matched_count": context["matched_count"],
+            "model": "DB 직접 집계",
         })
 
     if context.get("fuzzy_match"):
