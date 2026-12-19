@@ -292,6 +292,46 @@ def _is_general_shipping_status_question(question):
     return not any(term not in generic_terms for term in terms)
 
 
+def _assistant_uploaded_status_numbers(question):
+    """Return uploaded item numbers when the question asks for IDs in a named status."""
+    compact_question = re.sub(r"\s+", "", question)
+    if not any(term in compact_question for term in ("번호", "접수번호", "고유번호")):
+        return None
+
+    conn = database.get_connection()
+    try:
+        saved = conn.execute(
+            "SELECT content FROM international_shipping_upload WHERE id = 1"
+        ).fetchone()
+        if not saved:
+            return None
+        content = saved["content"]
+        text = content.decode("utf-8-sig") if isinstance(content, bytes) else str(content)
+        rows = csv.reader(io.StringIO(text, newline=""), delimiter="\t", quotechar='"', strict=True)
+        headers = next(rows, [])
+        number_index = next((i for i, name in enumerate(headers) if name.strip() == "고유번호"), None)
+        status_index = next((i for i, name in enumerate(headers) if name.strip() == "상태"), None)
+        if number_index is None or status_index is None:
+            return None
+
+        numbers_by_status = {}
+        for row in rows:
+            if len(row) <= max(number_index, status_index):
+                continue
+            number = row[number_index].strip()
+            status = row[status_index].strip()
+            if number and status and re.sub(r"\s+", "", status) in compact_question:
+                numbers_by_status.setdefault(status, []).append(number)
+        if not numbers_by_status:
+            return None
+        status, numbers = max(numbers_by_status.items(), key=lambda entry: len(entry[0]))
+        return status, list(dict.fromkeys(numbers))
+    except (UnicodeDecodeError, csv.Error):
+        return None
+    finally:
+        conn.close()
+
+
 @app.route("/api/assistant/chat", methods=["POST"])
 def api_assistant_chat():
     payload = request.get_json(silent=True) or {}
@@ -359,6 +399,20 @@ def api_assistant_chat():
             "answer": answer,
             "matched_count": context["matched_count"],
             "model": "DB 직접 조회",
+        })
+
+    status_number_result = _assistant_uploaded_status_numbers(question)
+    if status_number_result:
+        status, item_numbers = status_number_result
+        answer = (
+            f"현재상태업로드에서 '{status}' 상태는 {len(item_numbers)}건입니다.\n"
+            + ("접수번호: " + ", ".join(item_numbers) if item_numbers else "해당 상태의 접수번호가 없습니다.")
+        )
+        return jsonify({
+            "success": True,
+            "answer": answer,
+            "matched_count": len(item_numbers),
+            "model": "현재상태업로드 DB 직접 조회",
         })
 
     if not CF_ACCOUNT_ID or not CF_API_TOKEN:
