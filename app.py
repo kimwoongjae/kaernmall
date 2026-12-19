@@ -223,9 +223,17 @@ def _assistant_inventory_context(question):
                     "ORDER BY updated_at DESC", (f"%{location_term}%",)
                 ).fetchall()]
             else:
-                stop_words = {"재고", "상품", "어디", "현재", "상태", "현재상태", "진행", "상황", "알려줘", "알려", "찾아줘", "찾아", "몇개", "몇건", "건은", "전체", "보관", "자리", "고객", "이름", "확인", "해주세요", "있어", "있나요", "뭐야", "목록", "못봐", "못보냐고", "봐", "볼수", "있어", "건수", "별로"}
-                search_words = [word for word in re.findall(r"[A-Za-z0-9가-힣]{2,}", question)
-                                if word not in stop_words and not word.isdigit()]
+                stop_words = {"재고", "상품", "어디", "현재", "상태", "현재상태", "진행", "상황", "알려줘", "알려", "찾아줘", "찾아", "몇개", "몇건", "건은", "전체", "보관", "자리", "고객", "이름", "확인", "해주세요", "있어", "있나요", "뭐야", "목록", "못봐", "못보냐고", "봐", "볼수", "건수", "별로", "비슷", "비슷한", "유사", "유사한", "번호", "접수번호", "고유번호", "검색", "이랑"}
+                search_words = []
+                for word in re.findall(r"[A-Za-z0-9가-힣]{2,}", question):
+                    if word in stop_words or word.isdigit():
+                        continue
+                    for suffix in ("이랑", "에서", "으로", "에게", "은", "는", "이", "가", "을", "를", "와", "과", "의", "도", "랑"):
+                        if word.endswith(suffix) and len(word) - len(suffix) >= 2:
+                            word = word[:-len(suffix)]
+                            break
+                    if word and word not in stop_words:
+                        search_words.append(word)
                 search_words = list(dict.fromkeys(search_words))[:5]
                 if search_words:
                     clauses, params = [], []
