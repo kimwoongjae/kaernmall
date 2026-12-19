@@ -64,6 +64,10 @@ assistantForm.addEventListener('submit', async event => {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ message })
         });
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+            throw new Error(`서버가 JSON 응답 대신 오류 페이지를 보냈습니다. (HTTP ${response.status})`);
+        }
         const data = await response.json();
         if (!response.ok || !data.success) throw new Error(data.message || 'AI 응답을 받지 못했습니다.');
         pending.textContent = data.answer;

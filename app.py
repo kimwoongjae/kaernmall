@@ -282,8 +282,9 @@ def _is_general_shipping_status_question(question):
     if not any(term in compact for term in ("현재상태", "상태별", "배송상태", "진행상태", "국제배송")):
         return False
     generic_terms = {
-        "현재", "상태", "현재상태", "현재상태건은", "상태건은", "상태별", "배송상태", "진행상태",
-        "국제배송", "배송", "진행", "상황", "건은", "건수", "몇건", "몇개", "몇", "전체", "모두",
+        "현재", "상태", "현재상태", "현재상태건은", "현재상태별로", "상태건은", "상태별", "상태별로",
+        "배송상태", "진행상태", "국제배송", "배송", "진행", "상황", "건은", "건수", "건이야",
+        "몇건이야", "몇건", "몇개", "몇", "전체", "모두",
         "종류", "종류별", "별로", "알려줘", "알려", "보여줘", "보여", "봐", "못봐", "못보냐고", "볼수",
         "있어", "있나요", "뭐야", "확인", "해주세요", "해줘", "요청", "목록", "현황", "은", "는", "을", "를",
     }
@@ -309,7 +310,14 @@ def api_assistant_chat():
         events.append(now)
         _assistant_rate_events[client_ip] = events
 
-    context = _assistant_inventory_context(question)
+    try:
+        context = _assistant_inventory_context(question)
+    except Exception:
+        app.logger.exception("Warehouse assistant DB lookup failed")
+        return jsonify({
+            "success": False,
+            "message": "창고 DB 조회 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.",
+        }), 500
     if _is_general_shipping_status_question(question):
         counts = context["current_shipping_status_counts_for_inventory"]
         if counts:
