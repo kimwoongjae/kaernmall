@@ -7,10 +7,60 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <!-- html5-qrcode (모바일 QR 스캔) -->
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+    body.inventory-screen {
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+        padding-bottom: 0;
+        display: flex;
+        flex-direction: column;
+    }
+    body.inventory-screen > .navbar { flex: 0 0 auto; }
+    body.inventory-screen > .main-content {
+        flex: 1 1 auto;
+        height: 0;
+        min-height: 0;
+        overflow: hidden;
+        display: flex;
+        padding-top: .5rem !important;
+        padding-bottom: .5rem !important;
+    }
+    .inventory-workspace {
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: .65rem;
+    }
+    .inventory-workspace > .card { margin-bottom: 0 !important; }
+    #inventoryFilterCard, #batchActionBar { flex: 0 0 auto; }
+    #inventoryResultsCard {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+    #inventoryResultsScroller {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+    }
+    #inventoryResultsTable thead th {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        background: #212529;
+    }
+</style>
 {% endblock %}
 
 {% block content %}
-<div class="card p-3 mb-3 shadow-sm">
+<div class="inventory-workspace" id="inventoryWorkspace">
+<div class="card p-3 mb-3 shadow-sm" id="inventoryFilterCard">
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h5 class="mb-0 fw-bold"><i class="bi bi-search text-primary me-1"></i> 창고 재고 및 위치 검색</h5>
         <div class="d-flex gap-2 align-items-center">
@@ -117,9 +167,9 @@
 </div>
 
 <!-- 재고 목록 테이블 카드 -->
-<div class="card p-0 shadow-sm overflow-hidden mb-4">
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0 text-center text-nowrap">
+<div class="card p-0 shadow-sm overflow-hidden mb-4" id="inventoryResultsCard">
+    <div class="table-responsive" id="inventoryResultsScroller">
+        <table class="table table-hover align-middle mb-0 text-center text-nowrap" id="inventoryResultsTable">
             <thead class="table-dark small">
                 <tr>
                     <th style="width: 45px;">선택</th>
@@ -139,6 +189,7 @@
             </tbody>
         </table>
     </div>
+</div>
 </div>
 
 <div class="modal fade" id="statusHistoryModal" tabindex="-1" aria-hidden="true">
@@ -259,6 +310,7 @@
 
 {% block scripts %}
 <script>
+    document.body.classList.add('inventory-screen');
     let currentInventoryData = [];
     let inventorySearchScanner = null;
     const LOCAL_BACKUP_KEY = 'km_inventory_permanent_backup';
@@ -501,9 +553,7 @@
                 currentStatus = document.getElementById('currentStatusFilter').value;
                 const allItems = sortByLatestSaved(data.items || []);
                 if (allItems.length > 0) saveLocalBackup(allItems);
-                let items = currentStatus
-                    ? allItems.filter(it => String(it.international_status || '') === currentStatus)
-                    : allItems;
+                let items = filterInventoryByCurrentStatus(allItems, currentStatus);
                 currentInventoryData = items;
                 document.getElementById('totalCountBadge').innerText = `${items.length}건`;
 
@@ -514,7 +564,7 @@
                         let localItems = sortByLatestSaved(status === '전체'
                             ? localBackup
                             : localBackup.filter(it => it.status === status));
-                        if (currentStatus) localItems = localItems.filter(it => String(it.international_status || '') === currentStatus);
+                        localItems = filterInventoryByCurrentStatus(localItems, currentStatus);
                         currentInventoryData = localItems;
                         document.getElementById('totalCountBadge').innerText = `${localItems.length}건 (로컬보관)`;
                         if (localItems.length > 0) renderTableRows(localItems);
@@ -538,7 +588,7 @@
                     let localItems = sortByLatestSaved(status === '전체'
                         ? localBackup
                         : localBackup.filter(it => it.status === status));
-                    if (currentStatus) localItems = localItems.filter(it => String(it.international_status || '') === currentStatus);
+                    localItems = filterInventoryByCurrentStatus(localItems, currentStatus);
                     currentInventoryData = localItems;
                     document.getElementById('totalCountBadge').innerText = `${localItems.length}건 (오프라인)`;
                     if (localItems.length > 0) renderTableRows(localItems);
@@ -594,8 +644,19 @@
         const uniqueStatuses = [...new Set((statuses || []).map(value => String(value || '').trim()).filter(Boolean))];
         select.replaceChildren(new Option('현재상태 전체', ''));
         uniqueStatuses.forEach(value => select.add(new Option(value, value)));
-        if (uniqueStatuses.includes(selected)) select.value = selected;
+        select.add(new Option('현재상태 비어 있음', '__EMPTY__'));
+        if (selected === '__EMPTY__' || uniqueStatuses.includes(selected)) select.value = selected;
         else select.value = '';
+    }
+
+    function filterInventoryByCurrentStatus(items, selectedStatus) {
+        if (selectedStatus === '__EMPTY__') {
+            return items.filter(item => !String(item.international_status || '').trim());
+        }
+        if (selectedStatus) {
+            return items.filter(item => String(item.international_status || '').trim() === selectedStatus);
+        }
+        return items;
     }
 
     function escapeHtml(str) {
