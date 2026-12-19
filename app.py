@@ -53,6 +53,9 @@ CF_ACCOUNT_ID, CF_API_TOKEN = _load_cloudflare_ai_settings()
 CF_AI_MODELS = [
     "@cf/google/gemma-4-26b-a4b-it",
 ]
+ASSISTANT_TRACKED_SHIPPING_STATUSES = (
+    "2차결제완료", "현지배송완료", "국제배송요청", "국제배송준비", "국제배송중",
+)
 _assistant_rate_lock = threading.Lock()
 _assistant_rate_events = {}
 
@@ -334,6 +337,13 @@ def _is_general_shipping_status_question(question):
     return not any(term not in generic_terms for term in terms)
 
 
+def _is_empty_shipping_status_question(question):
+    compact = re.sub(r"\s+", "", question)
+    asks_empty = any(term in compact for term in ("비어", "없는", "없어", "0건", "건이없는"))
+    asks_status = any(term in compact for term in ("현재상태", "상태", "배송상태", "진행상태"))
+    return asks_empty and asks_status
+
+
 def _is_warehouse_question(question):
     terms = (
         "재고", "상품", "보관", "자리", "위치", "현재상태", "배송", "진행", "접수", "고유번호",
@@ -416,6 +426,24 @@ def api_assistant_chat():
             "success": False,
             "message": "창고 DB 조회 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.",
         }), 500
+    if _is_empty_shipping_status_question(question):
+        counts = {
+            row["status"]: row["count"]
+            for row in context["current_shipping_status_counts_for_inventory"]
+        }
+        statuses = list(ASSISTANT_TRACKED_SHIPPING_STATUSES)
+        statuses.extend(status for status in counts if status not in statuses)
+        empty_statuses = [status for status in statuses if counts.get(status, 0) == 0]
+        answer = (
+            "현재상태업로드와 재고조회 DB가 매칭된 기준으로 0건인 상태입니다.\n"
+            + ("\n".join(empty_statuses) if empty_statuses else "0건인 상태가 없습니다.")
+        )
+        return jsonify({
+            "success": True,
+            "answer": answer,
+            "matched_count": context["uploaded_unique_item_count"],
+            "model": "DB 직접 집계",
+        })
     if _is_general_shipping_status_question(question):
         counts = context["current_shipping_status_counts_for_inventory"]
         if counts:
