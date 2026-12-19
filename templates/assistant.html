@@ -1,0 +1,90 @@
+{% extends "layout.html" %}
+{% block title %}AI 도우미 - 카에루몰 창고 시스템{% endblock %}
+{% block head %}
+<style>
+    .assistant-shell { max-width: 900px; margin: 0 auto; }
+    #assistantMessages { min-height: 42vh; max-height: 62vh; overflow-y: auto; }
+    .assistant-message { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 1rem; padding: .8rem 1rem; max-width: 90%; }
+    .assistant-user { background: #0d6efd; color: #fff; margin-left: auto; }
+    .assistant-bot { background: #f1f3f5; color: #212529; margin-right: auto; }
+    #assistantQuestion { min-height: 54px; max-height: 140px; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="assistant-shell">
+    <div class="card p-3 p-md-4 mb-3">
+        <div class="d-flex align-items-center gap-2 mb-2">
+            <i class="bi bi-stars text-primary fs-3"></i>
+            <h1 class="h4 fw-bold mb-0">창고 AI 도우미</h1>
+            <span class="badge text-bg-success ms-auto">메인 서버 로컬 AI</span>
+        </div>
+        <p class="text-muted mb-0">접수번호, 고객명, 보관자리, 현재상태, 진행 이력을 질문할 수 있습니다. 답변은 창고 DB 조회 결과를 바탕으로 생성합니다. 현재는 조회 전용입니다.</p>
+    </div>
+
+    <div class="card p-3 p-md-4">
+        <div id="assistantMessages" class="d-flex flex-column gap-2 mb-3" aria-live="polite">
+            <div class="assistant-message assistant-bot">안녕하세요. 예: “접수번호 1159446은 어디 있어?” 또는 “김우신 상품의 배송 진행상황 알려줘”</div>
+        </div>
+        <form id="assistantForm" class="d-flex gap-2 align-items-end">
+            <textarea id="assistantQuestion" class="form-control" maxlength="500" placeholder="재고나 배송 진행상황을 질문하세요" aria-label="AI에게 질문"></textarea>
+            <button id="assistantSend" class="btn btn-primary fw-bold px-3" type="submit"><i class="bi bi-send-fill me-1"></i>전송</button>
+        </form>
+        <div id="assistantStatus" class="small text-muted mt-2">메인 컴퓨터에서 답변을 생성하므로 첫 응답은 시간이 걸릴 수 있습니다.</div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const assistantForm = document.getElementById('assistantForm');
+const assistantQuestion = document.getElementById('assistantQuestion');
+const assistantMessages = document.getElementById('assistantMessages');
+const assistantStatus = document.getElementById('assistantStatus');
+const assistantSend = document.getElementById('assistantSend');
+
+function addAssistantMessage(text, kind) {
+    const node = document.createElement('div');
+    node.className = `assistant-message ${kind === 'user' ? 'assistant-user' : 'assistant-bot'}`;
+    node.textContent = text;
+    assistantMessages.appendChild(node);
+    assistantMessages.scrollTop = assistantMessages.scrollHeight;
+    return node;
+}
+
+assistantForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const message = assistantQuestion.value.trim();
+    if (!message || assistantSend.disabled) return;
+    addAssistantMessage(message, 'user');
+    assistantQuestion.value = '';
+    assistantSend.disabled = true;
+    assistantStatus.textContent = 'DB 조회와 AI 답변을 생성하고 있습니다...';
+    const pending = addAssistantMessage('잠시만 기다려주세요…', 'assistant');
+    try {
+        const response = await fetch('/api/assistant/chat', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || 'AI 응답을 받지 못했습니다.');
+        pending.textContent = data.answer;
+        assistantStatus.textContent = data.matched_count
+            ? `관련 재고 ${data.matched_count}건을 확인했습니다.`
+            : '관련 재고 항목이 검색되지 않았습니다. 전체 집계와 질문을 함께 확인해주세요.';
+    } catch (error) {
+        pending.textContent = `답변 오류: ${error.message}`;
+        assistantStatus.textContent = '잠시 후 다시 시도해주세요.';
+    } finally {
+        assistantSend.disabled = false;
+        assistantQuestion.focus();
+        assistantMessages.scrollTop = assistantMessages.scrollHeight;
+    }
+});
+
+assistantQuestion.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        assistantForm.requestSubmit();
+    }
+});
+</script>
+{% endblock %}
