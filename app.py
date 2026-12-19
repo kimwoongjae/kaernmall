@@ -334,6 +334,15 @@ def _is_general_shipping_status_question(question):
     return not any(term not in generic_terms for term in terms)
 
 
+def _is_warehouse_question(question):
+    terms = (
+        "재고", "상품", "보관", "자리", "위치", "현재상태", "배송", "진행", "접수", "고유번호",
+        "번호", "고객", "이름", "메모", "입고", "출고", "수량", "건수", "국제배송", "택배",
+        "피킹", "업로드", "창고", "어디", "찾아", "알려", "보여", "몇",
+    )
+    return any(term in question for term in terms)
+
+
 def _assistant_uploaded_status_numbers(question):
     """Return uploaded item numbers when the question asks for IDs in a named status."""
     compact_question = re.sub(r"\s+", "", question)
@@ -382,6 +391,13 @@ def api_assistant_chat():
         return jsonify({"success": False, "message": "질문을 입력해주세요."}), 400
     if len(question) > 500:
         return jsonify({"success": False, "message": "질문은 500자 이내로 입력해주세요."}), 400
+    if not _is_warehouse_question(question):
+        return jsonify({
+            "success": True,
+            "answer": "창고 AI 도우미는 재고, 접수번호, 보관자리, 현재상태와 배송 진행 관련 질문에 답변합니다.",
+            "matched_count": 0,
+            "model": "범위 안내",
+        })
 
     client_ip = request.remote_addr or "unknown"
     now = time.monotonic()
@@ -479,6 +495,21 @@ def api_assistant_chat():
             "answer": answer,
             "matched_count": len(item_numbers),
             "model": "현재상태업로드 DB 직접 조회",
+        })
+
+    if context["items"]:
+        answer = "\n\n".join(
+            f"접수번호: {item.get('item_number') or '미등록'}\n"
+            f"고객명: {item.get('customer_name') or '미등록'}\n"
+            f"보관자리: {item.get('location_code') or '미등록'}\n"
+            f"현재 배송 상태: {item.get('current_shipping_status') or '현재상태업로드 자료에 없음'}"
+            for item in context["items"]
+        )
+        return jsonify({
+            "success": True,
+            "answer": answer,
+            "matched_count": context["matched_count"],
+            "model": "DB 직접 조회",
         })
 
     if not CF_ACCOUNT_ID or not CF_API_TOKEN:
