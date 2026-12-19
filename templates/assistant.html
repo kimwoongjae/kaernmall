@@ -16,20 +16,20 @@
         <div class="d-flex align-items-center gap-2 mb-2">
             <i class="bi bi-stars text-primary fs-3"></i>
             <h1 class="h4 fw-bold mb-0">창고 AI 도우미</h1>
-            <span class="badge text-bg-success ms-auto">메인 서버 로컬 AI</span>
+            <span class="badge text-bg-success ms-auto">Cloudflare AI · Gemma 4 26B A4B</span>
         </div>
-        <p class="text-muted mb-0">접수번호, 고객명, 보관자리, 현재상태, 진행 이력을 질문할 수 있습니다. 답변은 창고 DB 조회 결과를 바탕으로 생성합니다. 현재는 조회 전용입니다.</p>
+        <p class="text-muted mb-0">접수번호, 고객명, 보관자리, 현재상태, 진행 이력을 질문할 수 있습니다. 전체 현재상태별 건수와 DB에 저장된 검색 결과를 바탕으로 답변합니다. 현재는 조회 전용입니다.</p>
     </div>
 
     <div class="card p-3 p-md-4">
         <div id="assistantMessages" class="d-flex flex-column gap-2 mb-3" aria-live="polite">
-            <div class="assistant-message assistant-bot">안녕하세요. 예: “접수번호 1159446은 어디 있어?” 또는 “김우신 상품의 배송 진행상황 알려줘”</div>
+            <div class="assistant-message assistant-bot">안녕하세요. 예: “접수번호 1159446은 어디 있어?”, “현재상태별로 몇 건이야?” 또는 “김우신 상품의 배송 진행상황 알려줘”</div>
         </div>
         <form id="assistantForm" class="d-flex gap-2 align-items-end">
             <textarea id="assistantQuestion" class="form-control" maxlength="500" placeholder="재고나 배송 진행상황을 질문하세요" aria-label="AI에게 질문"></textarea>
             <button id="assistantSend" class="btn btn-primary fw-bold px-3" type="submit"><i class="bi bi-send-fill me-1"></i>전송</button>
         </form>
-        <div id="assistantStatus" class="small text-muted mt-2">메인 컴퓨터에서 답변을 생성하므로 첫 응답은 시간이 걸릴 수 있습니다.</div>
+        <div id="assistantStatus" class="small text-muted mt-2">창고 DB를 검색한 뒤 Cloudflare AI가 답변합니다.</div>
     </div>
 </div>
 {% endblock %}
