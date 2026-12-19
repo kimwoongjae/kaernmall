@@ -10,6 +10,7 @@ import time
 import threading
 import urllib.request
 import urllib.error
+from difflib import SequenceMatcher
 from functools import lru_cache
 from flask import Flask, render_template, request, jsonify, send_file, redirect, url_for
 import qrcode
@@ -205,6 +206,7 @@ def _assistant_inventory_context(question):
 
         numbers = list(dict.fromkeys(re.findall(r"(?<!\d)\d{4,10}(?!\d)", question)))[:20]
         items = []
+        search_words = []
         if numbers:
             marks = ",".join("?" for _ in numbers)
             items = [dict(row) for row in conn.execute(
@@ -222,12 +224,12 @@ def _assistant_inventory_context(question):
                 ).fetchall()]
             else:
                 stop_words = {"재고", "상품", "어디", "현재", "상태", "현재상태", "진행", "상황", "알려줘", "알려", "찾아줘", "찾아", "몇개", "몇건", "건은", "전체", "보관", "자리", "고객", "이름", "확인", "해주세요", "있어", "있나요", "뭐야", "목록", "못봐", "못보냐고", "봐", "볼수", "있어", "건수", "별로"}
-                words = [word for word in re.findall(r"[A-Za-z0-9가-힣]{2,}", question)
-                         if word not in stop_words and not word.isdigit()]
-                words = list(dict.fromkeys(words))[:5]
-                if words:
+                search_words = [word for word in re.findall(r"[A-Za-z0-9가-힣]{2,}", question)
+                                if word not in stop_words and not word.isdigit()]
+                search_words = list(dict.fromkeys(search_words))[:5]
+                if search_words:
                     clauses, params = [], []
-                    for word in words:
+                    for word in search_words:
                         clauses.append("(item_number LIKE ? OR customer_name LIKE ? OR memo LIKE ? OR location_code LIKE ? OR worker LIKE ?)")
                         pattern = f"%{word}%"
                         params.extend([pattern] * 5)
@@ -235,6 +237,37 @@ def _assistant_inventory_context(question):
                         "SELECT item_number, customer_name, memo, location_code, status, worker, updated_at "
                         "FROM items WHERE " + " OR ".join(clauses) + " ORDER BY updated_at DESC", params
                     ).fetchall()]
+
+        fuzzy_match = False
+        if not items and (numbers or search_words):
+            candidates = [dict(row) for row in conn.execute(
+                "SELECT item_number, customer_name, memo, location_code, status, worker, updated_at FROM items"
+            ).fetchall()]
+            scored = []
+            for item in candidates:
+                candidate_number = re.sub(r"\D", "", str(item.get("item_number") or ""))
+                candidate_name = re.sub(r"\s+", "", str(item.get("customer_name") or "")).casefold()
+                score = 0.0
+                reason = ""
+                for number in numbers:
+                    if abs(len(candidate_number) - len(number)) <= 1:
+                        number_score = SequenceMatcher(None, number, candidate_number).ratio()
+                        if number_score > score:
+                            score, reason = number_score, "접수번호"
+                for word in search_words:
+                    normalized_word = re.sub(r"\s+", "", word).casefold()
+                    if len(normalized_word) >= 2 and candidate_name:
+                        name_score = SequenceMatcher(None, normalized_word, candidate_name).ratio()
+                        if name_score > score:
+                            score, reason = name_score, "고객명"
+                threshold = 0.62 if reason == "접수번호" else 0.60
+                if score >= threshold:
+                    item["similarity"] = round(score * 100)
+                    item["matched_by"] = reason
+                    scored.append((score, item))
+            scored.sort(key=lambda pair: (-pair[0], str(pair[1].get("item_number") or "")))
+            items = [item for _, item in scored[:10]]
+            fuzzy_match = bool(items)
 
         if items:
             item_numbers = [str(item["item_number"]) for item in items]
@@ -269,6 +302,7 @@ def _assistant_inventory_context(question):
             "uploaded_unique_item_count": len(shipping_status_by_number),
             "shipping_status_upload_time": shipping_uploaded_at,
             "matched_count": len(items),
+            "fuzzy_match": fuzzy_match,
             "items": items,
         }
     finally:
@@ -381,7 +415,10 @@ def api_assistant_chat():
             item_answers = []
             for item in context["items"]:
                 lines = [
-                    f"접수번호 {item['item_number']}",
+                    f"접수번호 {item['item_number']}" + (
+                        f" (유사도 {item['similarity']}%, 유사한 {item['matched_by']} 후보)"
+                        if context.get("fuzzy_match") else ""
+                    ),
                     f"고객명: {item.get('customer_name') or '미등록'}",
                     f"보관자리: {item.get('location_code') or '미등록'}",
                     f"재고 상태: {item.get('status') or '미등록'}",
@@ -394,11 +431,32 @@ def api_assistant_chat():
                     ))
                 item_answers.append("\n".join(lines))
             answer = "\n\n".join(item_answers)
+            if context.get("fuzzy_match"):
+                answer = "정확히 일치하는 접수번호가 없어 유사한 후보를 찾았습니다. 번호와 고객명을 확인해주세요.\n\n" + answer
         return jsonify({
             "success": True,
             "answer": answer,
             "matched_count": context["matched_count"],
             "model": "DB 직접 조회",
+        })
+
+    if context.get("fuzzy_match"):
+        item_answers = []
+        for item in context["items"]:
+            item_answers.append(
+                f"{item.get('matched_by', '검색어')} 유사 후보 {item.get('similarity', 0)}%\n"
+                f"접수번호: {item.get('item_number') or '미등록'}\n"
+                f"고객명: {item.get('customer_name') or '미등록'}\n"
+                f"보관자리: {item.get('location_code') or '미등록'}\n"
+                f"재고 상태: {item.get('status') or '미등록'}\n"
+                f"현재 배송 상태: {item.get('current_shipping_status') or '현재상태업로드 자료에 없음'}"
+            )
+        return jsonify({
+            "success": True,
+            "answer": "정확히 일치하는 항목이 없어 유사한 후보를 찾았습니다. 실제 항목인지 확인해주세요.\n\n"
+                     + "\n\n".join(item_answers),
+            "matched_count": context["matched_count"],
+            "model": "DB 유사 검색",
         })
 
     status_number_result = _assistant_uploaded_status_numbers(question)
