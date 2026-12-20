@@ -254,8 +254,7 @@
         }
         const button = document.getElementById('auditCameraButton');
         auditScanner = new Html5Qrcode('auditReader', { formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE] });
-        auditScanner.start(
-            { facingMode: 'environment' },
+        startWarehouseScanner(auditScanner,
             { fps: 10, aspectRatio: 1.333333, videoConstraints: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
             decodedText => {
                 if (auditScanBusy) return;

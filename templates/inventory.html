@@ -427,8 +427,7 @@
         inventorySearchScanner = new Html5Qrcode('inventorySearchQrReader', {
             formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE]
         });
-        inventorySearchScanner.start(
-            { facingMode: 'environment' },
+        startWarehouseScanner(inventorySearchScanner,
             { fps: 10, aspectRatio: 1.333333, videoConstraints: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
             decodedText => {
                 if (!inventorySearchScanner) return;
@@ -933,8 +932,7 @@
         }
 
         moveQrScanner = new Html5Qrcode(readerId);
-        moveQrScanner.start(
-            { facingMode: "environment" },
+        startWarehouseScanner(moveQrScanner,
             { fps: 10, qrbox: { width: 200, height: 200 } },
             (decodedText) => {
                 // 장소 QR 인식

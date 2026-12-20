@@ -84,7 +84,7 @@ async function togglePickingCamera() {
         Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E];
     pickingScanner = new Html5Qrcode('pickingReader', { formatsToSupport: formats });
     try {
-        await pickingScanner.start({ facingMode: 'environment' }, {
+        await startWarehouseScanner(pickingScanner, {
             fps: 10,
             videoConstraints: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
         }, value => {
