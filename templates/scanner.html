@@ -32,6 +32,34 @@
         color: white;
         border-radius: 12px;
         animation: pulse-glow 1.5s infinite alternate;
+        min-width: 0;
+    }
+    .pending-card-header {
+        gap: .5rem;
+        flex-wrap: wrap;
+    }
+    .pending-card-header .badge {
+        white-space: normal;
+        text-align: left;
+        max-width: 100%;
+    }
+    .pending-card-details { gap: .75rem; }
+    .pending-card-text { min-width: 0; overflow-wrap: anywhere; }
+    .pending-card-action { flex: 0 0 auto; }
+    @media (max-width: 767.98px) {
+        .pending-item-card { padding: .85rem !important; }
+        .pending-card-details {
+            flex-direction: column;
+            align-items: stretch !important;
+        }
+        .pending-card-action {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: .5rem;
+            text-align: left !important;
+        }
+        .pending-card-action .small { margin-top: 0 !important; }
     }
     @keyframes pulse-glow {
         from { box-shadow: 0 0 5px rgba(13, 110, 253, 0.5); }
@@ -77,16 +105,16 @@
 
 <!-- 1. 상품 먼저 스캔 시 나타나는 대기 상태 알림 카드 (크고 선명하게) -->
 <div id="pendingItemCard" class="card p-3 mb-3 pending-item-card shadow border-0" style="display:none;">
-    <div class="d-flex justify-content-between align-items-center mb-2">
+    <div class="d-flex justify-content-between align-items-center mb-2 pending-card-header">
         <span class="badge bg-warning text-dark fw-bold fs-6 px-3 py-1"><i class="bi bi-hourglass-split me-1"></i>1단계: 상품 인식 완료 ➡️ 장소 QR을 비추세요</span>
         <button class="btn btn-sm btn-outline-light px-2 py-0 fw-bold" onclick="cancelPendingItem()">✕ 취소</button>
     </div>
-    <div class="d-flex justify-content-between align-items-center bg-white bg-opacity-10 p-2 rounded">
-        <div>
+    <div class="d-flex justify-content-between align-items-center bg-white bg-opacity-10 p-2 rounded pending-card-details">
+        <div class="pending-card-text">
             <h3 class="mb-1 fw-black text-white" id="pendingCustomerName" style="letter-spacing: -0.5px;">고객명</h3>
             <div class="fs-6 fw-bold text-warning" id="pendingNumbersList">접수번호: -</div>
         </div>
-        <div class="text-end">
+        <div class="text-end pending-card-action">
             <span class="badge bg-white text-primary fs-4 px-3 py-2 fw-bold" id="pendingCountBadge">1건</span>
             <div class="small text-white fw-bold mt-1 animate-pulse">👉 보관장소 QR 스캔!</div>
         </div>

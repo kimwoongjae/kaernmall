@@ -69,6 +69,8 @@ let pickingScanner = null;
 let pickingBusy = false;
 let pickingGroups = new Set();
 let loadedPickingWorker = '';
+let pickingRenderSignature = '';
+let pickingRenderVersion = 0;
 
 async function togglePickingCamera() {
     if (pickingScanner) { await stopPickingCamera(); return; }
@@ -140,11 +142,15 @@ async function addPickingGroup(rawValue) {
 }
 
 async function renderPickingGroups() {
+    const version = ++pickingRenderVersion;
     const tbody = document.getElementById('pickingRows');
     const groups = [...pickingGroups];
     document.getElementById('pickingCount').textContent = `${groups.length}개 그룹`;
-    if (!groups.length) { tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr>'; return; }
-    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">피킹 정보를 불러오는 중...</td></tr>';
+    if (!groups.length) {
+        pickingRenderSignature = '';
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">스캔된 그룹이 없습니다.</td></tr>';
+        return;
+    }
     const worker = getWorkerName();
     const results = await Promise.all(groups.map(async group => {
         try {
@@ -153,6 +159,8 @@ async function renderPickingGroups() {
             return response.ok && data.success ? { group, items: data.items } : { group, error: data.message || '조회 실패' };
         } catch (error) { return { group, error: error.message }; }
     }));
+    // 동기화 중 일시적인 통신 오류가 나도 기존 목록을 지우지 않습니다.
+    if (results.some(result => result.error) && pickingRenderSignature) return;
     const displayRows = [];
     results.forEach(result => {
         if (result.error) {
@@ -168,6 +176,10 @@ async function renderPickingGroups() {
         if (primary) return primary * direction;
         return String(a.item_number || a.group_number || '').localeCompare(String(b.item_number || b.group_number || ''), 'ko', { numeric: true, sensitivity: 'base' });
     });
+    if (version !== pickingRenderVersion) return;
+    const signature = JSON.stringify([getWorkerName(), displayRows]);
+    if (signature === pickingRenderSignature) return;
+    pickingRenderSignature = signature;
     tbody.replaceChildren();
     displayRows.forEach(item => {
         const tr = document.createElement('tr');
