@@ -316,6 +316,7 @@
 <script>
     document.body.classList.add('inventory-screen');
     let currentInventoryData = [];
+    let inventoryRenderToken = 0;
     let inventorySearchScanner = null;
     const LOCAL_BACKUP_KEY = 'km_inventory_permanent_backup';
 
@@ -538,6 +539,7 @@
         const endDate = document.getElementById('endDateFilter').value;
 
         const tbody = document.getElementById('inventoryTableBody');
+        inventoryRenderToken++;
         tbody.innerHTML = `<tr><td colspan="10" class="py-4 text-muted"><div class="spinner-border spinner-border-sm text-primary me-2"></div>조회 중...</td></tr>`;
 
         // 전체 선택 체크박스 해제
@@ -554,7 +556,8 @@
             .then(data => {
                 updateCurrentStatusOptions(data.current_statuses || []);
                 currentStatus = document.getElementById('currentStatusFilter').value;
-                const allItems = sortByLatestSaved(data.items || []);
+                // 서버가 이미 updated_at, item_number 순으로 정렬해 반환합니다.
+                const allItems = data.items || [];
                 if (allItems.length > 0) saveLocalBackup(allItems);
                 let items = filterInventoryByCurrentStatus(allItems, currentStatus);
                 currentInventoryData = items;
@@ -604,7 +607,14 @@
 
     function renderTableRows(items) {
         const tbody = document.getElementById('inventoryTableBody');
-        tbody.innerHTML = items.map(it => {
+        const renderToken = ++inventoryRenderToken;
+        const chunkSize = 120;
+        let offset = 0;
+        tbody.replaceChildren();
+
+        function renderNextChunk() {
+            if (renderToken !== inventoryRenderToken) return;
+            const chunk = items.slice(offset, offset + chunkSize).map(it => {
             const bundleColor = bundleColorForPerson(it.customer_name);
             const bundleBadge = it.bundle_id ? `<span class="badge ms-1" style="background-color:${bundleColor};color:#fff" title="${escapeHtml(it.customer_name || '고객')} 묶음 · ${escapeHtml(it.bundle_id)}">📦</span>` : '';
             return `
@@ -638,7 +648,13 @@
                     </button>
                 </td>
             </tr>`;
-        }).join('');
+            }).join('');
+            tbody.insertAdjacentHTML('beforeend', chunk);
+            offset += chunkSize;
+            if (offset < items.length) requestAnimationFrame(renderNextChunk);
+        }
+
+        renderNextChunk();
     }
 
     function updateCurrentStatusOptions(statuses) {

@@ -2516,36 +2516,68 @@ def api_inventory():
     items = [dict(row) for row in rows]
 
     # 국제배송요청 TXT의 고유번호와 재고 접수번호를 맞춰 현재 상태를 함께 표시합니다.
-    shipping_status_by_number = {}
-    current_statuses = set()
-    shipping_upload = conn.execute(
-        "SELECT content FROM international_shipping_upload WHERE id = 1"
-    ).fetchone()
-    if shipping_upload:
-        try:
-            shipping_text = bytes(shipping_upload["content"]).decode("utf-8-sig")
-            shipping_rows = csv.reader(
-                io.StringIO(shipping_text, newline=""), delimiter="\t", quotechar='"', strict=True
-            )
-            shipping_headers = next(shipping_rows, [])
-            number_index = next((i for i, name in enumerate(shipping_headers) if name.strip() == "고유번호"), None)
-            status_index = next((i for i, name in enumerate(shipping_headers) if name.strip() == "상태"), None)
-            if number_index is not None and status_index is not None:
-                for shipping_row in shipping_rows:
-                    if len(shipping_row) > max(number_index, status_index):
-                        number = shipping_row[number_index].strip()
-                        shipping_status = shipping_row[status_index].strip()
-                        if shipping_status:
-                            current_statuses.add(shipping_status)
-                        if number:
-                            shipping_status_by_number[number] = shipping_status
-        except (UnicodeDecodeError, csv.Error):
-            shipping_status_by_number = {}
+    shipping_status_by_number, cached_statuses = _get_shipping_status_view(conn)
     conn.close()
 
     for item in items:
         item["international_status"] = shipping_status_by_number.get(str(item["item_number"]).strip(), "")
-    return jsonify({"success": True, "items": items, "count": len(items), "current_statuses": sorted(current_statuses)})
+    return jsonify({"success": True, "items": items, "count": len(items), "current_statuses": list(cached_statuses)})
+
+
+_shipping_status_cache_lock = threading.Lock()
+_shipping_status_cache_key = None
+_shipping_status_cache_value = ({}, ())
+
+
+def _get_shipping_status_view(conn):
+    """Reuse the parsed status view until the uploaded source file changes."""
+    global _shipping_status_cache_key, _shipping_status_cache_value
+    metadata = conn.execute(
+        "SELECT filename, uploaded_at, row_count FROM international_shipping_upload WHERE id = 1"
+    ).fetchone()
+    if not metadata:
+        return {}, ()
+    key = (metadata["filename"], metadata["uploaded_at"], metadata["row_count"])
+    if key == _shipping_status_cache_key:
+        return _shipping_status_cache_value
+    with _shipping_status_cache_lock:
+        if key == _shipping_status_cache_key:
+            return _shipping_status_cache_value
+        upload = conn.execute(
+            "SELECT content FROM international_shipping_upload WHERE id = 1"
+        ).fetchone()
+        value = _parse_shipping_status_upload(bytes(upload["content"])) if upload else ({}, ())
+        _shipping_status_cache_key = key
+        _shipping_status_cache_value = value
+        return value
+
+
+def _parse_shipping_status_upload(content):
+    """Parse the saved upload into a read-only lookup view."""
+    status_by_number = {}
+    statuses = set()
+    if content:
+        try:
+            shipping_text = content.decode("utf-8-sig")
+            shipping_rows = csv.reader(
+                io.StringIO(shipping_text, newline=""), delimiter="\t", quotechar='"', strict=True
+            )
+            headers = next(shipping_rows, [])
+            number_index = next((i for i, name in enumerate(headers) if name.strip() == "고유번호"), None)
+            status_index = next((i for i, name in enumerate(headers) if name.strip() == "상태"), None)
+            if number_index is not None and status_index is not None:
+                for row in shipping_rows:
+                    if len(row) > max(number_index, status_index):
+                        number = row[number_index].strip()
+                        status = row[status_index].strip()
+                        if status:
+                            statuses.add(status)
+                        if number:
+                            status_by_number[number] = status
+        except (UnicodeDecodeError, csv.Error):
+            status_by_number = {}
+            statuses = set()
+    return status_by_number, tuple(sorted(statuses))
 
 
 def extract_audit_item_numbers(scanned_text):
