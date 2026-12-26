@@ -195,7 +195,11 @@ def assistant_page():
 
 def _chat_upload_directory():
     configured = os.environ.get("KAERU_CHAT_UPLOAD_DIR", "").strip()
-    return Path(configured) if configured else Path(r"C:\KaeruChatFiles")
+    if configured:
+        return Path(configured)
+    if os.name == "nt":
+        return Path(r"C:\KaeruChatFiles")
+    return Path(database.DB_PATH).resolve().parent / "chat_files"
 
 
 def _chat_message_payload(row):
@@ -300,7 +304,7 @@ def api_chat_messages():
             return jsonify({"success": False, "message": "메시지는 5,000자 이내로 입력해주세요."}), 400
         if len(files) > 8:
             return jsonify({"success": False, "message": "한 번에 최대 8개 파일까지 올릴 수 있습니다."}), 400
-        allowed_extensions = {"jpg", "jpeg", "png", "gif", "webp", "pdf", "txt", "csv", "xlsx", "docx", "zip"}
+        allowed_extensions = {"jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "pdf", "txt", "csv", "xlsx", "docx", "zip"}
         prepared = []
         total_size = 0
         for uploaded in files:
@@ -321,7 +325,8 @@ def api_chat_messages():
         stored_paths = []
         try:
             upload_dir = _chat_upload_directory()
-            upload_dir.mkdir(parents=True, exist_ok=True)
+            if prepared:
+                upload_dir.mkdir(parents=True, exist_ok=True)
             uploaded_at = database.local_now_str()
             upload_date = uploaded_at[:10]
             safe_worker = re.sub(r"[^\w-]+", "_", worker, flags=re.UNICODE).strip("_")[:60] or "worker"
@@ -357,7 +362,8 @@ def api_chat_messages():
                     path.unlink(missing_ok=True)
                 except OSError:
                     pass
-            raise
+            app.logger.exception("Chat message could not be stored")
+            return jsonify({"success": False, "message": "서버에 메시지를 저장하지 못했습니다. 잠시 후 다시 시도해주세요."}), 500
     finally:
         conn.close()
 

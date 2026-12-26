@@ -143,6 +143,7 @@ let chatReplyTarget = null;
 let chatGalleryButtons = [];
 let chatGalleryIndex = 0;
 let chatGalleryTouchStartX = null;
+let chatSending = false;
 let chatNotificationsEnabled = ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('km_chat_notifications') === '1');
 let chatAudioContext = null;
 
@@ -420,6 +421,7 @@ chatMessages.addEventListener('scroll', () => {
 
 document.getElementById('chatForm').addEventListener('submit', async event => {
   event.preventDefault();
+  if (chatSending) return;
   const message = chatText.value.trim();
   const files = [...document.getElementById('chatFiles').files, ...document.getElementById('chatCamera').files];
   if (!message && !files.length) return;
@@ -429,12 +431,14 @@ document.getElementById('chatForm').addEventListener('submit', async event => {
   if (chatReplyTarget) form.append('reply_to_id', chatReplyTarget.id);
   for (const file of files) form.append('files', file);
   const button = document.getElementById('chatSend');
+  chatSending = true;
   button.disabled = true;
+  button.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>전송 중';
   const wasSearching = chatSearchActive;
   chatSearchActive = false;
   try {
     const response = await fetch('/api/chat/messages', { method: 'POST', body: form });
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.success) throw new Error(data.message || '메시지를 보내지 못했습니다.');
     if (wasSearching) {
       chatLastId = 0;
@@ -452,8 +456,13 @@ document.getElementById('chatForm').addEventListener('submit', async event => {
     document.getElementById('chatFiles').value = '';
     document.getElementById('chatCamera').value = '';
     document.getElementById('chatFileNames').textContent = '';
-  } catch (error) { showChatNotice(error.message, true); }
-  finally { button.disabled = false; chatText.focus(); }
+    showChatNotice('메시지를 전송했습니다.');
+  } catch (error) { showChatNotice(`전송 실패: ${error.message}`, true); }
+  finally {
+    chatSending = false;
+    button.disabled = false;
+    button.innerHTML = '<i class="bi bi-send-fill me-1"></i>전송';
+  }
 });
 chatText.addEventListener('keydown', event => {
   if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); document.getElementById('chatForm').requestSubmit(); }
@@ -467,7 +476,7 @@ document.getElementById('chatCamera').addEventListener('change', updateSelectedC
 document.getElementById('chatCamera').addEventListener('change', event => {
   if (!event.target.files.length) return;
   showChatNotice('촬영한 사진을 바로 업로드하고 있습니다.');
-  document.getElementById('chatForm').requestSubmit();
+  document.getElementById('chatForm').requestSubmit(document.getElementById('chatSend'));
 });
 
 chatMessages.addEventListener('click', event => {
