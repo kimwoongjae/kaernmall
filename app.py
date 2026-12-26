@@ -1245,7 +1245,7 @@ def download_international_shipping():
     return send_file(io.BytesIO(bytes(saved["content"])), as_attachment=True,
                      download_name=saved["filename"], mimetype="text/plain; charset=utf-8")
 
-@app.route("/api/outbound-ready", methods=["GET", "POST"])
+@app.route("/api/outbound-ready", methods=["GET", "POST", "DELETE"])
 def api_outbound_ready():
     conn = database.get_connection()
     try:
@@ -1254,6 +1254,25 @@ def api_outbound_ready():
                 "SELECT group_number, updated_at, status FROM outbound_ready ORDER BY updated_at DESC, group_number"
             ).fetchall()
             return jsonify({"items": [dict(row) for row in rows], "count": len(rows)})
+
+        if request.method == "DELETE":
+            data = request.get_json(silent=True) or {}
+            groups = data.get("group_numbers", [])
+            if not isinstance(groups, list):
+                return jsonify({"success": False, "message": "삭제할 그룹번호 목록 형식이 올바르지 않습니다."}), 400
+            groups = list(dict.fromkeys(str(group).strip() for group in groups if str(group).strip()))
+            if not groups:
+                return jsonify({"success": False, "message": "삭제할 그룹을 선택해주세요."}), 400
+            if len(groups) > 2000:
+                return jsonify({"success": False, "message": "한 번에 최대 2,000개 그룹까지 삭제할 수 있습니다."}), 400
+            with conn:
+                for offset in range(0, len(groups), 500):
+                    batch = groups[offset:offset + 500]
+                    marks = ",".join("?" for _ in batch)
+                    conn.execute(f"DELETE FROM outbound_ready WHERE group_number IN ({marks})", batch)
+                    conn.execute(f"DELETE FROM outbound_shipments WHERE group_number IN ({marks})", batch)
+            return jsonify({"success": True, "deleted": len(groups),
+                            "message": f"선택한 {len(groups)}개 그룹 목록을 삭제했습니다."})
 
         data = request.get_json(silent=True) or {}
         group_number = str(data.get("group_number", "")).strip()

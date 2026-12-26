@@ -31,29 +31,70 @@
   </div>
 </div>
 <div class="card overflow-hidden">
+  <div class="card-body border-bottom">
+    <div class="row g-2 align-items-center">
+      <div class="col-12 col-md-5"><input id="outboundSearch" class="form-control" type="search" placeholder="그룹번호 검색" aria-label="그룹번호 검색"></div>
+      <div class="col-12 col-md-3">
+        <select id="outboundStatusFilter" class="form-select" aria-label="상태 필터">
+          <option value="전체">상태 전체</option><option value="보관">보관</option><option value="출고완료">출고완료</option>
+        </select>
+      </div>
+      <div class="col d-flex align-items-center gap-2">
+        <div class="form-check mb-0"><input class="form-check-input" id="outboundSelectAll" type="checkbox"><label class="form-check-label fw-bold" for="outboundSelectAll">전체 선택</label></div>
+        <span id="outboundSelectedCount" class="small text-muted">선택 0개</span>
+        <button id="outboundDeleteButton" class="btn btn-outline-danger btn-sm ms-auto" type="button" onclick="deleteSelectedOutbound()" disabled><i class="bi bi-trash"></i> 삭제</button>
+      </div>
+    </div>
+  </div>
   <div class="table-responsive">
     <table class="table table-striped table-hover align-middle mb-0">
-      <thead class="table-dark"><tr><th>그룹번호</th><th>처리일시 (한국시간)</th><th>상태</th></tr></thead>
-      <tbody id="outboundRows"><tr><td colspan="3" class="text-center text-muted py-4">불러오는 중...</td></tr></tbody>
+      <thead class="table-dark"><tr><th style="width:52px">선택</th><th>그룹번호</th><th>처리일시 (한국시간)</th><th>상태</th></tr></thead>
+      <tbody id="outboundRows"><tr><td colspan="4" class="text-center text-muted py-4">불러오는 중...</td></tr></tbody>
     </table>
   </div>
 </div>
 {% endblock %}
 {% block scripts %}
 <script>
+let outboundItems = [];
+const selectedOutboundGroups = new Set();
+
 async function loadOutboundReady() {
   const body = document.getElementById('outboundRows');
   try {
     const response = await fetch('/api/outbound-ready');
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || '목록 조회 실패');
+    outboundItems = data.items || [];
+    for (const group of [...selectedOutboundGroups]) {
+      if (!outboundItems.some(item => item.group_number === group)) selectedOutboundGroups.delete(group);
+    }
     document.getElementById('outboundCount').textContent = `${data.count}건`;
-    if (!data.items.length) {
-      body.innerHTML = '<tr><td colspan="3" class="text-center text-muted py-4">출고대기 그룹번호가 없습니다.</td></tr>';
+    renderOutboundRows();
+  } catch (error) {
+    body.innerHTML = `<tr><td colspan="4" class="text-center text-danger py-4">${error.message}</td></tr>`;
+  }
+}
+function renderOutboundRows() {
+    const body = document.getElementById('outboundRows');
+    const query = document.getElementById('outboundSearch').value.trim().toLowerCase();
+    const status = document.getElementById('outboundStatusFilter').value;
+    const visibleItems = outboundItems.filter(item =>
+      (!query || String(item.group_number).toLowerCase().includes(query)) &&
+      (status === '전체' || (item.status || '보관') === status));
+    if (!visibleItems.length) {
+      body.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-4">${outboundItems.length ? '검색 결과가 없습니다.' : '출고대기 그룹번호가 없습니다.'}</td></tr>`;
+      updateOutboundSelection(visibleItems);
       return;
     }
-    body.replaceChildren(...data.items.map(item => {
+    body.replaceChildren(...visibleItems.map(item => {
       const row = document.createElement('tr');
+      const selectCell = document.createElement('td');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox'; checkbox.className = 'form-check-input outbound-row-select';
+      checkbox.value = item.group_number; checkbox.checked = selectedOutboundGroups.has(item.group_number);
+      checkbox.setAttribute('aria-label', `${item.group_number} 선택`);
+      selectCell.appendChild(checkbox);
       const groupCell = document.createElement('td');
       groupCell.className = 'fw-bold fs-5';
       groupCell.textContent = item.group_number;
@@ -64,13 +105,57 @@ async function loadOutboundReady() {
       badge.className = `badge ${item.status === '출고완료' ? 'text-bg-success' : 'text-bg-secondary'}`;
       badge.textContent = item.status || '보관';
       statusCell.appendChild(badge);
-      row.append(groupCell, dateCell, statusCell);
+      row.append(selectCell, groupCell, dateCell, statusCell);
       return row;
     }));
+    updateOutboundSelection(visibleItems);
+}
+function updateOutboundSelection(visibleItems = []) {
+  const selectedVisible = visibleItems.filter(item => selectedOutboundGroups.has(item.group_number)).length;
+  const selectAll = document.getElementById('outboundSelectAll');
+  selectAll.checked = visibleItems.length > 0 && selectedVisible === visibleItems.length;
+  selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visibleItems.length;
+  document.getElementById('outboundSelectedCount').textContent = `선택 ${selectedOutboundGroups.size}개`;
+  document.getElementById('outboundDeleteButton').disabled = selectedOutboundGroups.size === 0;
+}
+async function deleteSelectedOutbound() {
+  const groups = [...selectedOutboundGroups];
+  if (!groups.length || !confirm(`선택한 ${groups.length}개 그룹을 출고대기 목록에서 삭제할까요?\n재고의 출고 상태는 변경되지 않습니다.`)) return;
+  const button = document.getElementById('outboundDeleteButton');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/outbound-ready', {
+      method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ group_numbers: groups })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '삭제하지 못했습니다.');
+    groups.forEach(group => selectedOutboundGroups.delete(group));
+    document.getElementById('uploadMessage').className = 'small mt-2 text-success';
+    document.getElementById('uploadMessage').textContent = data.message;
+    await loadOutboundReady();
   } catch (error) {
-    body.innerHTML = `<tr><td colspan="3" class="text-center text-danger py-4">${error.message}</td></tr>`;
+    document.getElementById('uploadMessage').className = 'small mt-2 text-danger';
+    document.getElementById('uploadMessage').textContent = error.message;
+    button.disabled = false;
   }
 }
+document.getElementById('outboundSearch').addEventListener('input', renderOutboundRows);
+document.getElementById('outboundStatusFilter').addEventListener('change', renderOutboundRows);
+document.getElementById('outboundSelectAll').addEventListener('change', event => {
+  const query = document.getElementById('outboundSearch').value.trim().toLowerCase();
+  const status = document.getElementById('outboundStatusFilter').value;
+  const visible = outboundItems.filter(item => (!query || String(item.group_number).toLowerCase().includes(query)) &&
+    (status === '전체' || (item.status || '보관') === status));
+  visible.forEach(item => event.target.checked ? selectedOutboundGroups.add(item.group_number) : selectedOutboundGroups.delete(item.group_number));
+  renderOutboundRows();
+});
+document.getElementById('outboundRows').addEventListener('change', event => {
+  if (!event.target.matches('.outbound-row-select')) return;
+  if (event.target.checked) selectedOutboundGroups.add(event.target.value);
+  else selectedOutboundGroups.delete(event.target.value);
+  renderOutboundRows();
+});
 async function submitOutboundGroups() {
   const input = document.getElementById('shipGroupNumbers');
   const result = document.getElementById('shipResult');
