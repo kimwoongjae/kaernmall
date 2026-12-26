@@ -1,0 +1,204 @@
+{% extends "layout.html" %}
+{% block title %}업무 채팅 - 카에루몰 창고{% endblock %}
+{% block head %}
+<style>
+  .chat-shell { max-width: 1100px; margin: 0 auto; }
+  #chatMessages { height: min(62vh, 720px); min-height: 340px; overflow-y: auto; background: #f8f9fa; }
+  .chat-line { display:flex; flex-direction:column; max-width:min(84%, 760px); }
+  .chat-line.mine { align-self:flex-end; align-items:flex-end; }
+  .chat-line.other { align-self:flex-start; }
+  .chat-meta { font-size:.78rem; color:#6c757d; margin:0 .35rem .2rem; }
+  .chat-bubble { background:#fff; border:1px solid #e1e5e9; border-radius:1rem; padding:.65rem .85rem; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .chat-line.mine .chat-bubble { background:#dce9ff; border-color:#c7dcff; }
+  .chat-attachment { display:block; margin-top:.4rem; }
+  .chat-attachment img { max-height:280px; width:auto; object-fit:contain; border-radius:.7rem; }
+  #chatText { min-height:54px; max-height:140px; }
+  @media(max-width:575.98px){ .chat-line { max-width:94%; } #chatMessages { min-height:45vh; height:55vh; } }
+</style>
+{% endblock %}
+{% block content %}
+<div class="chat-shell">
+  <div class="card p-3 p-md-4 mb-3">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <h1 class="h4 fw-bold mb-0"><i class="bi bi-chat-dots-fill text-primary me-2"></i>업무 채팅</h1>
+      <span class="badge text-bg-success">공유 대화</span>
+      <span class="small text-muted ms-auto">작성자: <strong id="chatWorker"></strong></span>
+    </div>
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      <label class="btn btn-outline-secondary btn-sm mb-0" for="kakaoImportFile"><i class="bi bi-clock-history me-1"></i>카카오톡 대화 가져오기</label>
+      <input id="kakaoImportFile" type="file" class="d-none" accept=".txt,text/plain">
+      <span class="small text-muted align-self-center">대화 텍스트는 DB에, 업로드 파일은 서버 컴퓨터의 C:\KaeruChatFiles에 저장됩니다. 작성자 이름은 작업자 선택값이며 로그인 인증은 아닙니다.</span>
+    </div>
+    <div id="chatNotice" class="small mt-2"></div>
+  </div>
+
+  <div class="card p-2 p-md-3 mb-3">
+    <div id="chatMessages" class="rounded-3 p-2 p-md-3 d-flex flex-column gap-2" aria-live="polite">
+      <div class="text-center text-muted py-5">대화를 불러오는 중...</div>
+    </div>
+    <form id="chatForm" class="d-flex gap-2 align-items-end mt-2" enctype="multipart/form-data">
+      <label class="btn btn-outline-primary mb-1" for="chatFiles" title="사진 또는 파일 첨부"><i class="bi bi-paperclip fs-5"></i><span class="visually-hidden">파일 첨부</span></label>
+      <input id="chatFiles" name="files" type="file" class="d-none" multiple accept="image/*,.pdf,.txt,.csv,.xlsx,.docx,.zip">
+      <textarea id="chatText" class="form-control" maxlength="5000" placeholder="메시지를 입력하세요. Enter 전송, Shift+Enter 줄바꿈" aria-label="채팅 메시지"></textarea>
+      <button id="chatSend" class="btn btn-primary fw-bold mb-1" type="submit"><i class="bi bi-send-fill me-1"></i>전송</button>
+    </form>
+    <div id="chatFileNames" class="small text-muted mt-1"></div>
+  </div>
+
+  <div class="card p-3 p-md-4">
+    <h2 class="h5 fw-bold"><i class="bi bi-stars text-primary me-2"></i>AI에게 대화 물어보기</h2>
+    <p class="small text-muted">공유 채팅에서 관련 내용을 찾아 답합니다. 대화에 근거가 없으면 확인되지 않았다고 표시합니다.</p>
+    <form id="chatAiForm" class="d-flex gap-2 align-items-end">
+      <textarea id="chatAiQuestion" class="form-control" rows="2" maxlength="500" placeholder="예: 그룹번호 421211은 어떻게 처리하기로 했어?"></textarea>
+      <button id="chatAiSend" class="btn btn-outline-primary fw-bold" type="submit">질문</button>
+    </form>
+    <div id="chatAiAnswer" class="mt-2 small" style="white-space:pre-wrap"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const chatMessages = document.getElementById('chatMessages');
+const chatText = document.getElementById('chatText');
+let chatLastId = 0;
+let chatFirstLoad = true;
+let chatBusy = false;
+document.getElementById('chatWorker').textContent = getWorkerName();
+window.addEventListener('kaeru-worker-changed', event => {
+  document.getElementById('chatWorker').textContent = event.detail?.worker || getWorkerName();
+});
+
+function renderChatMessage(item) {
+  const line = document.createElement('div');
+  line.className = `chat-line ${item.worker === getWorkerName() ? 'mine' : 'other'}`;
+  const meta = document.createElement('div');
+  meta.className = 'chat-meta';
+  const date = String(item.created_at || '').replace('T', ' ');
+  meta.textContent = `${item.worker || '작업자'} · ${date}${item.source === 'kakao' ? ' · 가져온 대화' : ''}`;
+  line.appendChild(meta);
+  if (item.message) {
+    const bubble = document.createElement('div');
+    bubble.className = 'chat-bubble';
+    bubble.textContent = item.message;
+    line.appendChild(bubble);
+  }
+  for (const attachment of item.attachments || []) {
+    const link = document.createElement('a');
+    link.className = 'chat-attachment';
+    link.href = attachment.url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    if ((attachment.content_type || '').startsWith('image/')) {
+      const image = document.createElement('img');
+      image.src = `${attachment.url}?view=1`;
+      image.alt = attachment.original_name;
+      image.loading = 'lazy';
+      link.appendChild(image);
+    } else {
+      link.className += ' btn btn-sm btn-outline-secondary';
+      link.innerHTML = '<i class="bi bi-file-earmark me-1"></i>';
+      link.append(document.createTextNode(attachment.original_name));
+    }
+    line.appendChild(link);
+  }
+  return line;
+}
+
+async function loadSharedChat(initial = false) {
+  if (chatBusy || document.visibilityState !== 'visible') return;
+  chatBusy = true;
+  const nearBottom = chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight < 100;
+  try {
+    const url = initial ? '/api/chat/messages' : `/api/chat/messages?after=${chatLastId}`;
+    const response = await fetch(url, { cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '채팅을 불러오지 못했습니다.');
+    if (initial) chatMessages.replaceChildren();
+    for (const item of data.messages || []) {
+      if (item.id <= chatLastId) continue;
+      chatMessages.appendChild(renderChatMessage(item));
+      chatLastId = Math.max(chatLastId, item.id);
+    }
+    if (initial && !chatLastId) chatMessages.innerHTML = '<div class="text-center text-muted py-5">아직 대화가 없습니다. 첫 메시지를 남겨보세요.</div>';
+    if (initial || nearBottom) chatMessages.scrollTop = chatMessages.scrollHeight;
+    chatFirstLoad = false;
+  } catch (error) {
+    if (chatFirstLoad) chatMessages.innerHTML = `<div class="text-center text-danger py-5">${error.message}</div>`;
+  } finally { chatBusy = false; }
+}
+
+document.getElementById('chatForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const message = chatText.value.trim();
+  const files = document.getElementById('chatFiles').files;
+  if (!message && !files.length) return;
+  const form = new FormData();
+  form.append('worker', getWorkerName());
+  form.append('message', message);
+  for (const file of files) form.append('files', file);
+  const button = document.getElementById('chatSend');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/chat/messages', { method: 'POST', body: form });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '메시지를 보내지 못했습니다.');
+    if (chatFirstLoad) chatMessages.replaceChildren();
+    chatMessages.appendChild(renderChatMessage(data.message));
+    chatLastId = Math.max(chatLastId, data.message.id);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    chatText.value = '';
+    document.getElementById('chatFiles').value = '';
+    document.getElementById('chatFileNames').textContent = '';
+  } catch (error) { showChatNotice(error.message, true); }
+  finally { button.disabled = false; chatText.focus(); }
+});
+chatText.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); document.getElementById('chatForm').requestSubmit(); }
+});
+document.getElementById('chatFiles').addEventListener('change', event => {
+  document.getElementById('chatFileNames').textContent = [...event.target.files].map(file => file.name).join(' · ');
+});
+
+function showChatNotice(message, error = false) {
+  const node = document.getElementById('chatNotice');
+  node.className = `small mt-2 ${error ? 'text-danger' : 'text-success'}`;
+  node.textContent = message;
+}
+document.getElementById('kakaoImportFile').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (!confirm(`카카오톡 대화 파일 “${file.name}”을 공유 대화에 가져올까요? 같은 파일은 중복으로 가져오지 않습니다.`)) { event.target.value = ''; return; }
+  const form = new FormData(); form.append('file', file);
+  try {
+    const response = await fetch('/api/chat/import-kakao', { method: 'POST', body: form });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '가져오지 못했습니다.');
+    showChatNotice(data.message);
+    chatLastId = 0;
+    await loadSharedChat(true);
+  } catch (error) { showChatNotice(error.message, true); }
+  finally { event.target.value = ''; }
+});
+
+document.getElementById('chatAiForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const question = document.getElementById('chatAiQuestion').value.trim();
+  if (!question) return;
+  const output = document.getElementById('chatAiAnswer');
+  const button = document.getElementById('chatAiSend');
+  button.disabled = true; output.className = 'mt-2 small text-muted'; output.textContent = '대화 기록을 찾아보고 있습니다...';
+  try {
+    const response = await fetch('/api/assistant/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: question })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || 'AI 응답을 받지 못했습니다.');
+    output.className = 'mt-2 small'; output.textContent = data.answer;
+  } catch (error) { output.className = 'mt-2 small text-danger'; output.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+
+loadSharedChat(true);
+setInterval(() => loadSharedChat(false), 2500);
+</script>
+{% endblock %}

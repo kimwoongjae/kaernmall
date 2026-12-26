@@ -234,6 +234,37 @@ def init_db():
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_item_status_history_item_id ON item_status_history(item_number, id)")
 
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                worker TEXT NOT NULL,
+                message TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'chat'
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_id ON chat_messages(id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_created ON chat_messages(created_at)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_attachments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                message_id INTEGER NOT NULL,
+                original_name TEXT NOT NULL,
+                stored_name TEXT NOT NULL UNIQUE,
+                content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_imports (
+                content_hash TEXT PRIMARY KEY,
+                source_name TEXT NOT NULL,
+                imported_at TEXT NOT NULL,
+                message_count INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+
         # 작업자별로 독립된 피킹 그룹 목록을 저장합니다.
         conn.execute("""
             CREATE TABLE IF NOT EXISTS picking_groups (

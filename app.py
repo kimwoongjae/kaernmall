@@ -5,14 +5,17 @@ import csv
 import sqlite3
 import uuid
 import json
+import hashlib
 import socket
 import time
 import threading
+from pathlib import Path
 import urllib.request
 import urllib.error
 from difflib import SequenceMatcher
 from functools import lru_cache
 from flask import Flask, render_template, request, jsonify, send_file, redirect, url_for
+from werkzeug.utils import secure_filename
 import qrcode
 from PIL import Image
 from openpyxl import Workbook, load_workbook
@@ -188,6 +191,239 @@ def inventory():
 @app.route("/assistant")
 def assistant_page():
     return render_template("assistant.html")
+
+
+def _chat_upload_directory():
+    configured = os.environ.get("KAERU_CHAT_UPLOAD_DIR", "").strip()
+    return Path(configured) if configured else Path(r"C:\KaeruChatFiles")
+
+
+def _chat_message_payload(row):
+    attachments = [dict(item) for item in row.get("attachments", [])]
+    for item in attachments:
+        item["url"] = url_for("api_chat_attachment", attachment_id=item["id"])
+    return {"id": row["id"], "worker": row["worker"], "message": row["message"],
+            "created_at": row["created_at"], "source": row["source"], "attachments": attachments}
+
+
+def _chat_messages_by_ids(conn, rows):
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["attachments"] = [dict(att) for att in conn.execute(
+            "SELECT id, original_name, content_type, size_bytes FROM chat_attachments WHERE message_id = ? ORDER BY id",
+            (item["id"],),
+        ).fetchall()]
+        result.append(_chat_message_payload(item))
+    return result
+
+
+@app.route("/chat")
+def chat_page():
+    return render_template("chat.html")
+
+
+@app.route("/api/chat/messages", methods=["GET", "POST"])
+def api_chat_messages():
+    conn = database.get_connection()
+    try:
+        if request.method == "GET":
+            try:
+                after_id = max(0, int(request.args.get("after", "0")))
+            except ValueError:
+                return jsonify({"success": False, "message": "메시지 위치 값이 올바르지 않습니다."}), 400
+            if after_id:
+                rows = conn.execute(
+                    "SELECT id, worker, message, created_at, source FROM chat_messages WHERE id > ? ORDER BY id LIMIT 300",
+                    (after_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, worker, message, created_at, source FROM chat_messages ORDER BY id DESC LIMIT 100"
+                ).fetchall()[::-1]
+            return jsonify({"success": True, "messages": _chat_messages_by_ids(conn, rows)})
+
+        worker = str(request.form.get("worker", "작업자1")).strip()[:60] or "작업자1"
+        message = str(request.form.get("message", "")).strip()
+        files = [file for file in request.files.getlist("files") if file and file.filename]
+        if not message and not files:
+            return jsonify({"success": False, "message": "메시지나 파일을 입력해주세요."}), 400
+        if len(message) > 5000:
+            return jsonify({"success": False, "message": "메시지는 5,000자 이내로 입력해주세요."}), 400
+        if len(files) > 8:
+            return jsonify({"success": False, "message": "한 번에 최대 8개 파일까지 올릴 수 있습니다."}), 400
+        allowed_extensions = {"jpg", "jpeg", "png", "gif", "webp", "pdf", "txt", "csv", "xlsx", "docx", "zip"}
+        prepared = []
+        total_size = 0
+        for uploaded in files:
+            original_name = Path(uploaded.filename.replace("\\", "/")).name[:240]
+            ext = original_name.rsplit(".", 1)[-1].lower() if "." in original_name else ""
+            if ext not in allowed_extensions:
+                return jsonify({"success": False, "message": f"올릴 수 없는 파일 형식입니다: {original_name}"}), 400
+            remaining_total = 50 * 1024 * 1024 - total_size
+            content = uploaded.read(min(25 * 1024 * 1024, remaining_total) + 1)
+            if len(content) > 25 * 1024 * 1024:
+                return jsonify({"success": False, "message": f"파일 하나는 25MB 이하여야 합니다: {original_name}"}), 413
+            total_size += len(content)
+            if total_size > 50 * 1024 * 1024:
+                return jsonify({"success": False, "message": "한 번에 올리는 파일은 총 50MB 이하여야 합니다."}), 413
+            prepared.append((original_name, secure_filename(original_name) or "attachment", content,
+                             uploaded.mimetype or "application/octet-stream"))
+
+        stored_paths = []
+        try:
+            upload_dir = _chat_upload_directory()
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            with conn:
+                cursor = conn.execute(
+                    "INSERT INTO chat_messages (worker, message, created_at, source) VALUES (?, ?, ?, 'chat')",
+                    (worker, message, database.local_now_str()),
+                )
+                message_id = cursor.lastrowid
+                for original_name, safe_name, content, content_type in prepared:
+                    stored_name = f"{uuid.uuid4().hex}_{safe_name}"
+                    destination = upload_dir / stored_name
+                    destination.write_bytes(content)
+                    stored_paths.append(destination)
+                    conn.execute(
+                        "INSERT INTO chat_attachments (message_id, original_name, stored_name, content_type, size_bytes) VALUES (?, ?, ?, ?, ?)",
+                        (message_id, original_name, stored_name, content_type, len(content)),
+                    )
+                row = conn.execute(
+                    "SELECT id, worker, message, created_at, source FROM chat_messages WHERE id = ?", (message_id,)
+                ).fetchone()
+                payload = _chat_messages_by_ids(conn, [row])[0]
+            return jsonify({"success": True, "message": payload})
+        except Exception:
+            for path in stored_paths:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            raise
+    finally:
+        conn.close()
+
+
+@app.route("/api/chat/files/<int:attachment_id>")
+def api_chat_attachment(attachment_id):
+    conn = database.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT original_name, stored_name, content_type FROM chat_attachments WHERE id = ?", (attachment_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return jsonify({"success": False, "message": "파일을 찾을 수 없습니다."}), 404
+    path = _chat_upload_directory() / row["stored_name"]
+    if not path.is_file():
+        return jsonify({"success": False, "message": "서버 저장 폴더에서 파일을 찾을 수 없습니다."}), 404
+    inline = request.args.get("view") == "1" and row["content_type"].startswith("image/")
+    return send_file(path, mimetype=row["content_type"], as_attachment=not inline,
+                     download_name=row["original_name"])
+
+
+@app.route("/api/chat/import-kakao", methods=["POST"])
+def api_chat_import_kakao():
+    uploaded = request.files.get("file")
+    if not uploaded or not uploaded.filename.lower().endswith(".txt"):
+        return jsonify({"success": False, "message": "카카오톡 대화 내보내기 .txt 파일을 선택해주세요."}), 400
+    content = uploaded.read(30 * 1024 * 1024 + 1)
+    if len(content) > 30 * 1024 * 1024:
+        return jsonify({"success": False, "message": "대화 파일은 30MB 이하여야 합니다."}), 413
+    digest = hashlib.sha256(content).hexdigest()
+    conn = database.get_connection()
+    try:
+        existing = conn.execute("SELECT message_count FROM chat_imports WHERE content_hash = ?", (digest,)).fetchone()
+        if existing:
+            return jsonify({"success": True, "already_imported": True,
+                            "imported": existing["message_count"], "message": "이 대화 파일은 이미 가져왔습니다."})
+        try:
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            try:
+                text = content.decode("cp949")
+            except UnicodeDecodeError:
+                return jsonify({"success": False, "message": "대화 파일의 문자 형식을 읽지 못했습니다."}), 400
+        date_pattern = re.compile(r"^[-─]+\s*(\d{4})[年년](\d{1,2})[月월](\d{1,2})日?.*?[-─]+$")
+        message_pattern = re.compile(r"^\[(.*?)\]\s+\[(?:(오전|오후)\s*)?(\d{1,2}):(\d{2})\]\s?(.*)$")
+        current_date = ""
+        parsed_messages = []
+        active = None
+        for line in text.splitlines():
+            date_match = date_pattern.match(line.strip())
+            if date_match:
+                if active:
+                    parsed_messages.append(active)
+                    active = None
+                year, month, day = map(int, date_match.groups())
+                current_date = f"{year:04d}-{month:02d}-{day:02d}"
+                continue
+            match = message_pattern.match(line)
+            if match:
+                if active:
+                    parsed_messages.append(active)
+                worker, ampm, hour_text, minute, body = match.groups()
+                hour = int(hour_text)
+                if ampm == "오후" and hour < 12:
+                    hour += 12
+                elif ampm == "오전" and hour == 12:
+                    hour = 0
+                created_at = f"{current_date} {hour:02d}:{minute}:00" if current_date else database.local_now_str()
+                active = {"worker": worker[:60] or "가져온 대화", "message": body,
+                          "created_at": created_at}
+            elif active is not None:
+                active["message"] += "\n" + line
+        if active:
+            parsed_messages.append(active)
+        if not parsed_messages:
+            return jsonify({"success": False, "message": "가져올 대화 메시지를 찾지 못했습니다."}), 400
+        with conn:
+            conn.executemany(
+                "INSERT INTO chat_messages (worker, message, created_at, source) VALUES (?, ?, ?, 'kakao')",
+                [(item["worker"], item["message"][:20000], item["created_at"]) for item in parsed_messages],
+            )
+            conn.execute(
+                "INSERT INTO chat_imports (content_hash, source_name, imported_at, message_count) VALUES (?, ?, ?, ?)",
+                (digest, Path(uploaded.filename).name[:240], database.local_now_str(), len(parsed_messages)),
+            )
+        return jsonify({"success": True, "imported": len(parsed_messages),
+                        "message": f"카카오톡 대화 {len(parsed_messages)}건을 가져왔습니다."})
+    finally:
+        conn.close()
+
+
+def _assistant_chat_context(question):
+    """Retrieve matching shared-chat messages for evidence-based AI answers."""
+    conn = database.get_connection()
+    try:
+        terms = list(dict.fromkeys(re.findall(r"(?<!\d)\d{4,10}(?!\d)", question)))
+        stop_words = {"어떻게", "처리", "처리했", "했어", "했는지", "알려줘", "알려", "찾아줘", "찾아", "그룹번호", "접수번호", "고유번호", "대화", "내용", "확인", "해줘", "해주세요", "했나요", "뭐야", "뭐", "저장", "출고", "입고", "작업", "기록", "메시지", "대해서", "관련", "했던", "했는", "어떤", "건을"}
+        for word in re.findall(r"[A-Za-z0-9가-힣]{2,}", question):
+            if word not in stop_words and not word.isdigit():
+                terms.append(word)
+        terms = list(dict.fromkeys(terms))[:8]
+        if terms:
+            clauses = " OR ".join("message LIKE ?" for _ in terms)
+            params = [f"%{term}%" for term in terms]
+            rows = conn.execute(
+                f"SELECT id, worker, message, created_at, source FROM chat_messages WHERE {clauses} ORDER BY id DESC LIMIT 20",
+                params,
+            ).fetchall()
+            matches = [dict(row) for row in rows][::-1]
+            for item in matches:
+                item["message"] = str(item["message"] or "")[:900]
+        else:
+            matches = []
+        recent = [dict(row) for row in conn.execute(
+            "SELECT id, worker, message, created_at, source FROM chat_messages ORDER BY id DESC LIMIT 12"
+        ).fetchall()][::-1]
+        for item in recent:
+            item["message"] = str(item["message"] or "")[:900]
+        return {"matched_count": len(matches), "messages": matches or recent}
+    finally:
+        conn.close()
 
 
 def _assistant_inventory_context(question):
@@ -505,6 +741,7 @@ def _is_warehouse_question(question):
         "재고", "상품", "보관", "자리", "위치", "현재상태", "배송", "진행", "접수", "고유번호",
         "번호", "고객", "이름", "메모", "입고", "출고", "수량", "건수", "국제배송", "택배",
         "피킹", "업로드", "창고", "어디", "찾아", "알려", "보여", "몇",
+        "대화", "채팅", "카카오톡", "누가", "말했",
     )
     return any(term in question for term in terms)
 
@@ -576,6 +813,8 @@ def api_assistant_chat():
 
     try:
         context = _assistant_inventory_context(question)
+        chat_context = _assistant_chat_context(question)
+        context["chat_search_matches"] = chat_context
     except Exception:
         app.logger.exception("Warehouse assistant DB lookup failed")
         return jsonify({
@@ -672,6 +911,11 @@ def api_assistant_chat():
                     f"현재 배송상태 {item.get('current_shipping_status') or '업로드 자료에 없음'}"
                 )
             group_answers.append("\n".join(lines))
+        if chat_context.get("matched_count"):
+            group_answers.append("관련 업무 대화 기록:\n" + "\n".join(
+                f"[{entry['created_at']}] {entry['worker']}: {entry['message']}"
+                for entry in chat_context.get("messages", [])[-10:]
+            ))
         return jsonify({
             "success": True,
             "answer": "\n\n".join(group_answers),
@@ -680,7 +924,13 @@ def api_assistant_chat():
         })
     if requested_numbers:
         if not context["items"]:
-            answer = "재고조회 DB에서 해당 접수번호를 찾지 못했습니다."
+            if chat_context.get("matched_count"):
+                answer = "재고조회 DB에서 해당 번호를 찾지 못했습니다. 업무 대화에서 찾은 기록입니다.\n\n" + "\n".join(
+                    f"[{entry['created_at']}] {entry['worker']}: {entry['message']}"
+                    for entry in chat_context.get("messages", [])[-10:]
+                )
+            else:
+                answer = "재고조회 DB와 업무 대화에서 해당 번호를 찾지 못했습니다."
         else:
             item_answers = []
             for item in context["items"]:
@@ -706,6 +956,12 @@ def api_assistant_chat():
             answer = "\n\n".join(item_answers)
             if context.get("fuzzy_match"):
                 answer = "정확히 일치하는 접수번호가 없어 유사한 후보를 찾았습니다. 번호와 고객명을 확인해주세요.\n\n" + answer
+            chat_messages = chat_context.get("messages", [])
+            if chat_context.get("matched_count") and chat_messages:
+                answer += "\n\n관련 업무 대화 기록:\n" + "\n".join(
+                    f"[{entry['created_at']}] {entry['worker']}: {entry['message']}"
+                    for entry in chat_messages[-20:]
+                )
         return jsonify({
             "success": True,
             "answer": answer,
@@ -776,6 +1032,11 @@ def api_assistant_chat():
             f"메모: {item.get('memo') or '-'}"
             for item in context["items"]
         )
+        if chat_context.get("matched_count"):
+            answer += "\n\n관련 업무 대화 기록:\n" + "\n".join(
+                f"[{entry['created_at']}] {entry['worker']}: {entry['message']}"
+                for entry in chat_context.get("messages", [])[-20:]
+            )
         return jsonify({
             "success": True,
             "answer": answer,
@@ -784,6 +1045,14 @@ def api_assistant_chat():
         })
 
     if not CF_ACCOUNT_ID or not CF_API_TOKEN:
+        if chat_context.get("matched_count"):
+            transcript = "\n".join(
+                f"[{entry['created_at']}] {entry['worker']}: {entry['message']}"
+                for entry in chat_context.get("messages", [])
+            )
+            return jsonify({"success": True,
+                            "answer": "AI 요약 연결이 없어 관련 대화를 원문으로 보여드립니다.\n\n" + transcript,
+                            "matched_count": chat_context["matched_count"], "model": "업무 대화 검색"})
         return jsonify({
             "success": False,
             "message": "Cloudflare AI 설정이 필요합니다. 서버에 CF_ACCOUNT_ID와 CF_API_TOKEN을 설정해주세요.",
