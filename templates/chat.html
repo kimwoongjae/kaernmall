@@ -53,6 +53,9 @@
       </form>
       <span id="chatSearchStatus" class="small text-muted"></span>
     </div>
+    <div class="text-center mb-2">
+      <button id="chatLoadOlder" class="btn btn-sm btn-outline-secondary d-none" type="button">이전 대화 불러오기</button>
+    </div>
     <div class="position-relative">
       <span id="chatDateFloat" class="badge text-bg-secondary d-none"></span>
       <div id="chatMessages" class="rounded-3 p-2 p-md-3 d-flex flex-column gap-2" aria-live="polite">
@@ -109,6 +112,9 @@ const chatDateFloat = document.getElementById('chatDateFloat');
 let chatLastId = 0;
 let chatFirstLoad = true;
 let chatBusy = false;
+let chatOlderBusy = false;
+let chatOldestId = 0;
+let chatOlderReached = false;
 let chatSearchActive = false;
 let lastRenderedChatDate = '';
 let chatReplyTarget = null;
@@ -135,6 +141,24 @@ function appendChatItem(item) {
     lastRenderedChatDate = parts.key;
   }
   chatMessages.appendChild(renderChatMessage(item));
+}
+
+function makeOlderChatBatch(items) {
+  const fragment = document.createDocumentFragment();
+  let dateKey = '';
+  for (const item of items) {
+    const parts = chatDateParts(item.created_at);
+    if (parts.key && parts.key !== dateKey) {
+      const separator = document.createElement('div');
+      separator.className = 'chat-date-separator';
+      separator.textContent = parts.label;
+      separator.dataset.chatDate = parts.key;
+      fragment.appendChild(separator);
+      dateKey = parts.key;
+    }
+    fragment.appendChild(renderChatMessage(item));
+  }
+  return fragment;
 }
 
 function applyChatWorkerName(name) {
@@ -298,14 +322,25 @@ async function loadSharedChat(initial = false) {
     const response = await fetch(url, { cache: 'no-store' });
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.message || '채팅을 불러오지 못했습니다.');
-    if (initial) { chatMessages.replaceChildren(); lastRenderedChatDate = ''; }
+    if (initial) {
+      chatMessages.replaceChildren(); lastRenderedChatDate = ''; chatLastId = 0;
+      chatOldestId = 0; chatOlderReached = false;
+    }
     for (const item of data.messages || []) {
       if (item.id <= chatLastId) continue;
       appendChatItem(item);
       chatLastId = Math.max(chatLastId, item.id);
+      chatOldestId = chatOldestId ? Math.min(chatOldestId, item.id) : item.id;
       if (!initial && item.worker !== getWorkerName()) notifyNewChatMessage(item);
     }
-    if (initial && !chatLastId) chatMessages.innerHTML = '<div class="text-center text-muted py-5">아직 대화가 없습니다. 첫 메시지를 남겨보세요.</div>';
+    if (initial) {
+      chatOlderReached = (data.messages || []).length < 100;
+      if (!chatLastId) {
+        chatMessages.innerHTML = '<div class="text-center text-muted py-5">아직 대화가 없습니다. 첫 메시지를 남겨보세요.</div>';
+        chatOlderReached = true;
+      }
+      document.getElementById('chatLoadOlder').classList.toggle('d-none', chatOlderReached || chatSearchActive);
+    }
     if (initial || nearBottom) chatMessages.scrollTop = chatMessages.scrollHeight;
     updateFloatingChatDate();
     chatFirstLoad = false;
@@ -313,6 +348,49 @@ async function loadSharedChat(initial = false) {
     if (chatFirstLoad) chatMessages.innerHTML = `<div class="text-center text-danger py-5">${error.message}</div>`;
   } finally { chatBusy = false; }
 }
+
+async function loadOlderChat() {
+  if (chatOlderBusy || chatOlderReached || chatSearchActive || !chatOldestId) return;
+  chatOlderBusy = true;
+  const button = document.getElementById('chatLoadOlder');
+  button.disabled = true; button.textContent = '이전 대화 불러오는 중...';
+  const oldHeight = chatMessages.scrollHeight;
+  const oldTop = chatMessages.scrollTop;
+  try {
+    const response = await fetch(`/api/chat/messages?before=${chatOldestId}&worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '이전 대화를 불러오지 못했습니다.');
+    const items = data.messages || [];
+    if (!items.length) {
+      chatOlderReached = true;
+      button.classList.add('d-none');
+      return;
+    }
+    const currentFirstLine = chatMessages.querySelector('.chat-line');
+    const olderLastDate = chatDateParts(items[items.length - 1].created_at).key;
+    const fragment = makeOlderChatBatch(items);
+    const firstChild = chatMessages.firstElementChild;
+    if (firstChild?.classList.contains('chat-date-separator') &&
+        firstChild.dataset.chatDate === olderLastDate && currentFirstLine?.dataset.chatDate === olderLastDate) {
+      firstChild.remove();
+    }
+    chatMessages.prepend(fragment);
+    chatOldestId = items[0].id;
+    chatOlderReached = items.length < 100;
+    chatMessages.scrollTop = oldTop + (chatMessages.scrollHeight - oldHeight);
+    button.classList.toggle('d-none', chatOlderReached);
+    updateFloatingChatDate();
+  } catch (error) {
+    showChatNotice(error.message, true);
+  } finally {
+    chatOlderBusy = false; button.disabled = false; button.textContent = '이전 대화 불러오기';
+  }
+}
+document.getElementById('chatLoadOlder').addEventListener('click', loadOlderChat);
+chatMessages.addEventListener('scroll', () => {
+  updateFloatingChatDate();
+  if (chatMessages.scrollTop < 70) loadOlderChat();
+}, { passive: true });
 
 document.getElementById('chatForm').addEventListener('submit', async event => {
   event.preventDefault();
@@ -449,6 +527,7 @@ async function jumpToChatMessage(messageId) {
   if (!line) {
     try {
       chatSearchActive = true;
+      document.getElementById('chatLoadOlder').classList.add('d-none');
       document.getElementById('chatSearchStatus').textContent = '원본 메시지 주변 대화를 불러오는 중...';
       const response = await fetch(`/api/chat/messages/${messageId}/context?worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
       const data = await response.json();
@@ -487,6 +566,7 @@ document.getElementById('chatSearchForm').addEventListener('submit', async event
   const status = document.getElementById('chatSearchStatus');
   status.textContent = '검색 중...';
   chatSearchActive = true;
+  document.getElementById('chatLoadOlder').classList.add('d-none');
   try {
     const response = await fetch(`/api/chat/search?q=${encodeURIComponent(query)}&worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
     const data = await response.json();

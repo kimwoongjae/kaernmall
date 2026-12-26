@@ -265,9 +265,15 @@ def api_chat_messages():
         if request.method == "GET":
             try:
                 after_id = max(0, int(request.args.get("after", "0")))
+                before_id = max(0, int(request.args.get("before", "0")))
             except ValueError:
                 return jsonify({"success": False, "message": "메시지 위치 값이 올바르지 않습니다."}), 400
-            if after_id:
+            if before_id:
+                rows = conn.execute(
+                    "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages "
+                    "WHERE id < ? ORDER BY id DESC LIMIT 100", (before_id,)
+                ).fetchall()[::-1]
+            elif after_id:
                 rows = conn.execute(
                     "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages WHERE id > ? ORDER BY id LIMIT 300",
                     (after_id,),
