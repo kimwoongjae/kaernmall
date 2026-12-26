@@ -421,6 +421,8 @@ def _assistant_inventory_context(question):
             ),
             "shipping_status_upload_time": shipping_uploaded_at,
             "outbound_group_count": len(outbound_rows),
+            "outbound_rows": ([{**row, "status": row.get("status") or "보관"} for row in outbound_rows]
+                              if not numbers and any(term in question for term in ("출고대기", "출고완료 그룹", "출고그룹")) else []),
             "outbound_status_counts": [{"status": status, "count": count}
                                         for status, count in sorted(outbound_counts.items())],
             "outbound_matches": outbound_matches,
@@ -580,6 +582,37 @@ def api_assistant_chat():
             "success": False,
             "message": "창고 DB 조회 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.",
         }), 500
+    compact_question = re.sub(r"\s+", "", question)
+    asks_outbound = ("출고대기" in compact_question or
+                     ("출고완료" in compact_question and "그룹" in compact_question) or
+                     "출고그룹" in compact_question)
+    has_number_query = bool(re.search(r"(?<!\d)\d{4,10}(?!\d)", question))
+    if asks_outbound and not has_number_query:
+        outbound_rows = context.get("outbound_rows", [])
+        wanted_status = "출고완료" if "출고완료" in compact_question else (
+            "보관" if "보관" in compact_question else "")
+        selected_rows = [row for row in outbound_rows if not wanted_status or row["status"] == wanted_status]
+        asks_count = any(term in compact_question for term in ("몇건", "몇개", "건수", "몇그룹"))
+        asks_list = any(term in compact_question for term in ("목록", "전부", "전체", "모두", "보여", "알려", "뭐있", "뭐야"))
+        if asks_count:
+            answer = f"출고대기 페이지의 그룹은 {len(selected_rows)}개입니다."
+            if not wanted_status:
+                counts = context.get("outbound_status_counts", [])
+                answer += "\n" + "\n".join(f"{row['status']}: {row['count']}개" for row in counts)
+        elif asks_list or asks_outbound:
+            if not selected_rows:
+                answer = "조건에 맞는 출고대기 그룹이 없습니다."
+            else:
+                answer = "출고대기 페이지 그룹 목록입니다.\n" + "\n".join(
+                    f"{row['group_number']} / {row['status']} / {row['updated_at']}"
+                    for row in selected_rows
+                )
+        else:
+            answer = "출고대기 페이지 상태별 그룹 수입니다.\n" + "\n".join(
+                f"{row['status']}: {row['count']}개" for row in context.get("outbound_status_counts", [])
+            )
+        return jsonify({"success": True, "answer": answer,
+                        "matched_count": len(selected_rows), "model": "출고대기 DB 직접 조회"})
     if _is_empty_shipping_status_question(question):
         blank_items = _assistant_blank_current_status_items()
         if blank_items is None:
