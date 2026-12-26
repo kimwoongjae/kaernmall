@@ -36,16 +36,6 @@
     <div id="chatNotice" class="small mt-2"></div>
   </div>
 
-  <div class="card p-3 p-md-4 mb-3">
-    <h2 class="h5 fw-bold"><i class="bi bi-stars text-primary me-2"></i>AI에게 대화 물어보기</h2>
-    <p class="small text-muted">재고조회·출고대기·현재상태업로드의 서버 저장 데이터와 공유 채팅을 함께 조회합니다. 최신 상태는 현재상태업로드에 반영된 자료까지 확인할 수 있습니다.</p>
-    <form id="chatAiForm" class="d-flex gap-2 align-items-end">
-      <textarea id="chatAiQuestion" class="form-control" rows="2" maxlength="500" placeholder="예: 그룹번호 421211은 어떻게 처리하기로 했어?"></textarea>
-      <button id="chatAiSend" class="btn btn-outline-primary fw-bold" type="submit">질문</button>
-    </form>
-    <div id="chatAiAnswer" class="mt-2 small" style="white-space:pre-wrap"></div>
-  </div>
-
   <div class="card p-2 p-md-3 mb-3">
     <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
       <form id="chatSearchForm" class="d-flex gap-2 flex-grow-1">
@@ -350,24 +340,6 @@ document.getElementById('kakaoImportFile').addEventListener('change', async even
     await loadSharedChat(true);
   } catch (error) { showChatNotice(error.message, true); }
   finally { event.target.value = ''; }
-});
-
-document.getElementById('chatAiForm').addEventListener('submit', async event => {
-  event.preventDefault();
-  const question = document.getElementById('chatAiQuestion').value.trim();
-  if (!question) return;
-  const output = document.getElementById('chatAiAnswer');
-  const button = document.getElementById('chatAiSend');
-  button.disabled = true; output.className = 'mt-2 small text-muted'; output.textContent = '대화 기록을 찾아보고 있습니다...';
-  try {
-    const response = await fetch('/api/assistant/chat', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: question })
-    });
-    const data = await response.json();
-    if (!response.ok || !data.success) throw new Error(data.message || 'AI 응답을 받지 못했습니다.');
-    output.className = 'mt-2 small'; output.textContent = data.answer;
-  } catch (error) { output.className = 'mt-2 small text-danger'; output.textContent = error.message; }
-  finally { button.disabled = false; }
 });
 
 loadChatWorkers();

@@ -18,18 +18,18 @@
             <h1 class="h4 fw-bold mb-0">창고 AI 도우미</h1>
             <span class="badge text-bg-success ms-auto">Cloudflare AI · Gemma 4 26B A4B</span>
         </div>
-        <p class="text-muted mb-0">재고조회, 출고대기, 현재상태업로드의 접수번호·그룹번호·고객명·보관자리·상태를 함께 찾아볼 수 있습니다. 현재는 조회 전용입니다.</p>
+        <p class="text-muted mb-0">재고조회·출고대기·현재상태업로드 자료와 업무 채팅·가져온 카카오톡 대화를 함께 검색합니다. 예: “그룹번호 408623은 어떻게 처리했어?”, “누가 김지연 건을 맡기로 했어?” 현재는 조회 전용입니다.</p>
     </div>
 
     <div class="card p-3 p-md-4">
         <div id="assistantMessages" class="d-flex flex-column gap-2 mb-3" aria-live="polite">
-            <div class="assistant-message assistant-bot">안녕하세요. 예: “접수번호 1159446은 어디 있어?”, “현재상태별로 몇 건이야?” 또는 “김우신 상품의 배송 진행상황 알려줘”</div>
+            <div class="assistant-message assistant-bot">안녕하세요. 재고·출고·배송 상태와 업무 대화를 함께 찾아볼 수 있습니다. 예: “접수번호 1159446은 어디 있어?”, “그룹번호 408623은 어떻게 처리했어?”, “현재상태별로 몇 건이야?”</div>
         </div>
         <form id="assistantForm" class="d-flex gap-2 align-items-end">
             <textarea id="assistantQuestion" class="form-control" maxlength="500" placeholder="재고나 배송 진행상황을 질문하세요" aria-label="AI에게 질문"></textarea>
             <button id="assistantSend" class="btn btn-primary fw-bold px-3" type="submit"><i class="bi bi-send-fill me-1"></i>전송</button>
         </form>
-        <div id="assistantStatus" class="small text-muted mt-2">창고 DB를 검색한 뒤 Cloudflare AI가 답변합니다.</div>
+        <div id="assistantStatus" class="small text-muted mt-2">서버에 저장된 창고 DB와 공유 대화를 검색합니다. 최신 배송 내용은 현재상태업로드 자료 기준입니다.</div>
         <div class="small text-muted">대화 기록은 이 브라우저에 저장되며, 다른 컴퓨터와 공유되지 않습니다.</div>
     </div>
 </div>
@@ -89,7 +89,7 @@ assistantForm.addEventListener('submit', async event => {
     addAssistantMessage(message, 'user');
     assistantQuestion.value = '';
     assistantSend.disabled = true;
-    assistantStatus.textContent = 'DB 조회와 AI 답변을 생성하고 있습니다...';
+    assistantStatus.textContent = '창고 데이터와 공유 대화를 조회하고 있습니다...';
     const pending = addAssistantMessage('잠시만 기다려주세요…', 'assistant');
     try {
         const response = await fetch('/api/assistant/chat', {
@@ -105,8 +105,8 @@ assistantForm.addEventListener('submit', async event => {
         pending.textContent = data.answer;
         saveAssistantHistory();
         assistantStatus.textContent = data.matched_count
-            ? `관련 재고 ${data.matched_count}건을 확인했습니다.`
-            : '관련 재고 항목이 검색되지 않았습니다. 전체 집계와 질문을 함께 확인해주세요.';
+            ? `관련 데이터 ${data.matched_count}건을 확인했습니다.`
+            : '정확한 항목이 검색되지 않았습니다. 질문에 그룹번호·접수번호 또는 고객명을 넣어주세요.';
     } catch (error) {
         pending.textContent = `답변 오류: ${error.message}`;
         saveAssistantHistory();
