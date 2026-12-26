@@ -39,7 +39,7 @@
   #chatDateFloat { position:absolute; z-index:3; top:.55rem; left:50%; transform:translateX(-50%); pointer-events:none; opacity:.94; }
   #chatJumpBottom { position:absolute; z-index:4; right:1rem; bottom:1rem; width:2.8rem; height:2.8rem; display:grid; place-items:center; border:1px solid rgba(0,0,0,.12); border-radius:50%; box-shadow:0 .2rem .65rem rgba(0,0,0,.22); }
   #chatText { min-height:54px; max-height:140px; }
-  @media(max-width:575.98px){
+  @media(max-width:767.98px){
     body:has(#chatShell) { height:100dvh; overflow:hidden; padding-bottom:0; }
     body:has(#chatShell) .main-content { height:calc(100dvh - 56px - 60px - env(safe-area-inset-bottom, 0px)); padding-top:.4rem!important; padding-bottom:.35rem!important; overflow:hidden; }
     .chat-shell { height:100%; max-width:none; display:flex; flex-direction:column; gap:.45rem; }
@@ -47,12 +47,30 @@
     .chat-shell > .card:nth-child(2) { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; margin-bottom:0!important; padding:.5rem!important; }
     .chat-shell > .card:nth-child(2) > .position-relative { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
     #chatToolsPanel { max-height:25dvh; overflow-y:auto; }
-    .chat-line { max-width:94%; }
+    .chat-line { max-width:94%; min-width:0; }
+    .chat-bubble { max-width:100%; word-break:normal; overflow-wrap:anywhere; }
     #chatMessages, .chat-shell.chat-tools-closed #chatMessages { flex:1 1 auto; min-height:0; height:auto; }
-    #chatForm { flex:0 0 auto; }
-    #chatText { min-height:46px; }
-    #chatSend { flex:0 0 auto; }
+    #chatForm { flex:0 0 auto; display:grid!important; grid-template-columns:42px 42px minmax(0,1fr) auto; grid-template-rows:auto auto; align-items:end; column-gap:.45rem!important; row-gap:.35rem!important; min-width:0; }
+    #chatForm > label[for="chatCamera"] { grid-column:1; grid-row:2; margin:0!important; }
+    #chatForm > label[for="chatFiles"] { grid-column:2; grid-row:2; margin:0!important; }
+    #chatText { grid-column:1 / -1; grid-row:1; width:100%; min-width:0; min-height:46px; max-height:22dvh; }
+    #chatSend { grid-column:4; grid-row:2; flex:0 0 auto; min-width:70px; white-space:nowrap; margin:0!important; }
+    #chatSearchForm { display:grid!important; grid-template-columns:minmax(0,1fr) auto auto; width:100%; min-width:0; }
+    #chatSearchInput { grid-column:1 / -1; min-width:0; width:100%; }
+    #chatSearchForm button { white-space:nowrap; }
+    #chatSearchStatus { flex-basis:100%; }
+    #chatToolsToggle { white-space:nowrap; }
+    #chatShell h1 { font-size:1.05rem; }
+    #chatShell .badge { white-space:nowrap; }
+    #chatFileNames { min-width:0; overflow-wrap:anywhere; }
     #chatFileNames:empty { display:none; }
+  }
+  @media(max-width:359.98px){
+    #chatShell > .card:first-child { padding:.4rem!important; }
+    #chatShell h1 { font-size:.95rem; }
+    #chatToolsToggle { padding:.25rem .4rem; font-size:.75rem; }
+    #chatSearchForm { grid-template-columns:minmax(0,1fr) auto; }
+    #chatSearchClear { grid-column:1 / -1; }
   }
 </style>
 {% endblock %}
@@ -72,7 +90,7 @@
     <div class="d-flex flex-wrap gap-2 mt-3">
       <label class="btn btn-outline-secondary btn-sm mb-0" for="kakaoImportFile"><i class="bi bi-clock-history me-1"></i>카카오톡 대화 가져오기</label>
       <input id="kakaoImportFile" type="file" class="d-none" accept=".txt,text/plain">
-      <span class="small text-muted align-self-center">작업자 이름은 서버 공용 목록입니다. 다른 기기에서도 같은 이름을 선택하면 같은 작업자로 연결됩니다. 로그인 인증은 아닙니다. 업로드 파일은 서버의 C:\KaeruChatFiles에 저장됩니다.</span>
+      <span class="chat-tool-note small text-muted align-self-center">작업자 이름은 서버 공용 목록입니다. 다른 기기에서도 같은 이름을 선택하면 같은 작업자로 연결됩니다. 로그인 인증은 아닙니다. 업로드 파일은 서버의 C:\KaeruChatFiles에 저장됩니다.</span>
     </div>
     <div class="mt-3 pt-3 border-top">
       <div class="d-flex flex-wrap gap-2 align-items-center">
