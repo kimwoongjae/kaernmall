@@ -600,7 +600,8 @@ def _assistant_inventory_context(question):
                     ).fetchall()]
 
         fuzzy_match = False
-        if not items and (numbers or search_words):
+        wants_similar = any(term in question for term in ("비슷", "유사", "후보", "비슷한 번호"))
+        if not items and (search_words or (numbers and wants_similar)):
             candidates = [dict(row) for row in conn.execute(
                 "SELECT item_number, customer_name, memo, location_code, status, worker, updated_at FROM items"
             ).fetchall()]
@@ -651,15 +652,24 @@ def _assistant_inventory_context(question):
                     item["shipping_history"] = history_by_number.get(str(item["item_number"]), [])[-12:]
 
         number_set = set(numbers)
-        outbound_matches = []
+        group_numbers = set(number_set.intersection(uploaded_numbers_by_group))
+        outbound_rows_by_group = {str(row["group_number"]): row for row in outbound_rows}
         for group in outbound_rows:
             member_numbers = uploaded_numbers_by_group.get(str(group["group_number"]), [])
             if str(group["group_number"]) in number_set or number_set.intersection(member_numbers):
-                outbound_matches.append({
-                    **group,
-                    "status": group.get("status") or "보관",
-                    "item_numbers": member_numbers,
-                })
+                group_numbers.add(str(group["group_number"]))
+        outbound_matches = []
+        for group_number in sorted(group_numbers):
+            group = outbound_rows_by_group.get(group_number, {})
+            member_numbers = uploaded_numbers_by_group.get(group_number, [])
+            outbound_matches.append({
+                "group_number": group_number,
+                "updated_at": group.get("updated_at", ""),
+                "status": (group.get("status") or "보관") if group else "출고대기 목록에 없음",
+                "in_outbound_ready": bool(group),
+                "in_current_status_upload": bool(member_numbers),
+                "item_numbers": member_numbers,
+            })
         matched_member_numbers = list(dict.fromkeys(
             number for group in outbound_matches for number in group["item_numbers"]
         ))
@@ -938,14 +948,28 @@ def api_assistant_chat():
 
     # 접수번호 검색은 모델 호출 없이 DB 조회 결과를 바로 반환해 AI 장애와 무관하게 쓸 수 있게 한다.
     requested_numbers = list(dict.fromkeys(re.findall(r"(?<!\d)\d{4,10}(?!\d)", question)))
-    if requested_numbers and context.get("outbound_matches") and any(
-            term in question for term in ("그룹", "출고", "발송")):
+    group_intent = any(term in question for term in ("그룹", "출고", "발송", "전표"))
+    if requested_numbers and group_intent and not context.get("outbound_matches"):
+        answer = "현재상태 업로드의 그룹 열과 출고대기 목록에서 해당 그룹번호를 찾지 못했습니다."
+        if chat_context.get("matched_count"):
+            answer += "\n\n관련 업무 대화 기록:\n" + "\n".join(
+                f"[{entry['created_at']}] {entry['worker']}: {entry['message']}"
+                for entry in chat_context.get("messages", [])[-10:]
+            )
+        return jsonify({"success": True, "answer": answer, "matched_count": 0,
+                        "model": "그룹번호 정확 검색"})
+    if requested_numbers and context.get("outbound_matches") and (group_intent or not context.get("items")):
         group_answers = []
         for group in context["outbound_matches"]:
+            sources = [source for key, source in (
+                ("in_current_status_upload", "현재상태 업로드"),
+                ("in_outbound_ready", "출고대기 목록"),
+            ) if group.get(key)]
             lines = [
                 f"그룹번호 {group['group_number']}",
                 f"출고대기 상태: {group['status']}",
                 f"처리일시: {group['updated_at']}",
+                f"확인 위치: {' / '.join(sources) if sources else '없음'}",
                 f"현재상태업로드 연결 고유번호 {len(group['item_numbers'])}건: "
                 + (", ".join(group["item_numbers"]) if group["item_numbers"] else "없음"),
             ]
