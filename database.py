@@ -200,6 +200,14 @@ def init_db():
         """)
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS outbound_shipments (
+                group_number TEXT PRIMARY KEY,
+                shipped_at TEXT NOT NULL,
+                item_count INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS international_shipping_upload (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 filename TEXT NOT NULL,

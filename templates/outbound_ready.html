@@ -8,6 +8,7 @@
   </div>
   <p class="text-muted mb-3">그룹번호는 무게 입력과 승인이 완료되면 자동 등록됩니다. 엑셀 업로드 시 등록 시각이 한국시간으로 갱신됩니다.</p>
   <div class="d-flex gap-2 flex-wrap">
+    <button class="btn btn-danger fw-bold" type="button" data-bs-toggle="modal" data-bs-target="#shipGroupsModal"><i class="bi bi-truck"></i> 출고시키기</button>
     <a class="btn btn-success" href="/api/outbound-ready/download"><i class="bi bi-download"></i> 전체 엑셀 다운로드</a>
     <label class="btn btn-outline-primary mb-0" for="outboundExcel"><i class="bi bi-upload"></i> 엑셀 업로드</label>
     <input class="d-none" id="outboundExcel" type="file" accept=".xlsx">
@@ -15,11 +16,34 @@
   </div>
   <div id="uploadMessage" class="small mt-2"></div>
 </div>
+<div class="modal fade" id="shipGroupsModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title fw-bold">그룹번호 출고 처리</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button></div>
+      <div class="modal-body">
+        <label for="shipGroupNumbers" class="form-label">출고할 그룹번호</label>
+        <textarea id="shipGroupNumbers" class="form-control font-monospace" rows="8" placeholder="그룹번호를 줄마다 입력하거나 붙여넣으세요"></textarea>
+        <div class="form-text">현재상태업로드에서 그룹에 속한 고유번호를 찾아 재고가 ‘보관중’인 상품만 출고완료로 변경합니다.</div>
+        <div id="shipResult" class="small mt-2"></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">취소</button><button class="btn btn-danger fw-bold" id="confirmShipButton" type="button" onclick="submitOutboundGroups()">출고 처리</button></div>
+    </div>
+  </div>
+</div>
 <div class="card overflow-hidden">
   <div class="table-responsive">
     <table class="table table-striped table-hover align-middle mb-0">
       <thead class="table-dark"><tr><th>그룹번호</th><th>처리일시 (한국시간)</th></tr></thead>
       <tbody id="outboundRows"><tr><td colspan="2" class="text-center text-muted py-4">불러오는 중...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+<div class="card overflow-hidden mt-3">
+  <div class="card-header fw-bold text-success"><i class="bi bi-check2-circle me-1"></i>출고완료 그룹</div>
+  <div class="table-responsive">
+    <table class="table table-striped table-hover align-middle mb-0">
+      <thead class="table-success"><tr><th>그룹번호</th><th>출고일시 (한국시간)</th><th>출고 상품 수</th></tr></thead>
+      <tbody id="shippedRows"><tr><td colspan="3" class="text-center text-muted py-3">불러오는 중...</td></tr></tbody>
     </table>
   </div>
 </div>
@@ -33,6 +57,19 @@ async function loadOutboundReady() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || '목록 조회 실패');
     document.getElementById('outboundCount').textContent = `${data.count}건`;
+    const shippedBody = document.getElementById('shippedRows');
+    const shippedItems = data.shipped || [];
+    if (!shippedItems.length) shippedBody.innerHTML = '<tr><td colspan="3" class="text-center text-muted py-3">출고완료 그룹이 없습니다.</td></tr>';
+    else shippedBody.replaceChildren(...shippedItems.map(item => {
+      const row = document.createElement('tr');
+      [item.group_number, item.shipped_at, `${item.item_count}건`].forEach((value, index) => {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        if (index === 0) cell.className = 'fw-bold';
+        row.appendChild(cell);
+      });
+      return row;
+    }));
     if (!data.items.length) {
       body.innerHTML = '<tr><td colspan="2" class="text-center text-muted py-4">출고대기 그룹번호가 없습니다.</td></tr>';
       return;
@@ -50,6 +87,34 @@ async function loadOutboundReady() {
   } catch (error) {
     body.innerHTML = `<tr><td colspan="2" class="text-center text-danger py-4">${error.message}</td></tr>`;
   }
+}
+async function submitOutboundGroups() {
+  const input = document.getElementById('shipGroupNumbers');
+  const result = document.getElementById('shipResult');
+  const button = document.getElementById('confirmShipButton');
+  const groupNumbers = input.value.trim();
+  if (!groupNumbers) { result.className = 'small mt-2 text-danger'; result.textContent = '그룹번호를 입력해주세요.'; return; }
+  if (!confirm('입력한 그룹의 재고 상태를 출고완료로 변경할까요?')) return;
+  button.disabled = true;
+  result.className = 'small mt-2 text-muted';
+  result.textContent = '현재상태와 재고를 확인하고 출고 처리 중입니다...';
+  try {
+    const response = await fetch('/api/outbound-ready/ship', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ group_numbers: groupNumbers })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '출고 처리에 실패했습니다.');
+    result.className = 'small mt-2 text-success';
+    const details = (data.groups || []).filter(group => !group.matched || group.not_in_inventory || group.other_status)
+      .map(group => `${group.group_number}: 현재상태 ${group.matched}건, 재고없음 ${group.not_in_inventory}건, 다른상태 ${group.other_status}건`);
+    result.textContent = [data.message, ...details].join(' / ');
+    await loadOutboundReady();
+    input.value = '';
+  } catch (error) {
+    result.className = 'small mt-2 text-danger';
+    result.textContent = error.message;
+  } finally { button.disabled = false; }
 }
 document.getElementById('outboundExcel').addEventListener('change', async event => {
   const file = event.target.files[0];

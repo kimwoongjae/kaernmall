@@ -1134,7 +1134,11 @@ def api_outbound_ready():
             rows = conn.execute(
                 "SELECT group_number, updated_at FROM outbound_ready ORDER BY updated_at DESC, group_number"
             ).fetchall()
-            return jsonify({"items": [dict(row) for row in rows], "count": len(rows)})
+            shipped = conn.execute(
+                "SELECT group_number, shipped_at, item_count FROM outbound_shipments ORDER BY shipped_at DESC, group_number"
+            ).fetchall()
+            return jsonify({"items": [dict(row) for row in rows], "count": len(rows),
+                            "shipped": [dict(row) for row in shipped]})
 
         data = request.get_json(silent=True) or {}
         group_number = str(data.get("group_number", "")).strip()
@@ -1148,6 +1152,85 @@ def api_outbound_ready():
         )
         conn.commit()
         return jsonify({"group_number": group_number, "updated_at": updated_at})
+    finally:
+        conn.close()
+
+@app.route("/api/outbound-ready/ship", methods=["POST"])
+def ship_outbound_ready_groups():
+    """Ship inventory items for submitted groups using the uploaded shipping TXT."""
+    data = request.get_json(silent=True) or {}
+    raw_groups = data.get("group_numbers", "")
+    if isinstance(raw_groups, str):
+        groups = [line.strip() for line in re.split(r"[\s,;]+", raw_groups) if line.strip()]
+    elif isinstance(raw_groups, list):
+        groups = [str(value).strip() for value in raw_groups if str(value).strip()]
+    else:
+        return jsonify({"success": False, "message": "그룹번호 목록 형식이 올바르지 않습니다."}), 400
+    groups = list(dict.fromkeys(groups))
+    if not groups:
+        return jsonify({"success": False, "message": "그룹번호를 한 개 이상 입력해주세요."}), 400
+    if len(groups) > 2000 or any(not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", group) for group in groups):
+        return jsonify({"success": False, "message": "그룹번호 형식을 확인해주세요. 한 번에 최대 2,000개까지 처리할 수 있습니다."}), 400
+
+    conn = database.get_connection()
+    try:
+        upload = conn.execute("SELECT content FROM international_shipping_upload WHERE id = 1").fetchone()
+        if not upload:
+            return jsonify({"success": False, "message": "먼저 현재상태업로드 파일을 올려주세요."}), 400
+        try:
+            reader = csv.reader(io.StringIO(bytes(upload["content"]).decode("utf-8-sig"), newline=""),
+                                delimiter="\t", quotechar='"', strict=True)
+            headers = next(reader, [])
+            group_index = next((i for i, name in enumerate(headers) if name.strip() == "그룹"), None)
+            number_index = next((i for i, name in enumerate(headers) if name.strip() == "고유번호"), None)
+            if group_index is None or number_index is None:
+                return jsonify({"success": False, "message": "현재상태업로드 파일에 그룹 또는 고유번호 열이 없습니다."}), 422
+            wanted = set(groups)
+            group_items = {group: [] for group in groups}
+            for row in reader:
+                if len(row) > max(group_index, number_index) and row[group_index].strip() in wanted:
+                    number = row[number_index].strip()
+                    if number and number not in group_items[row[group_index].strip()]:
+                        group_items[row[group_index].strip()].append(number)
+        except (UnicodeDecodeError, csv.Error):
+            return jsonify({"success": False, "message": "현재상태업로드 파일을 읽지 못했습니다."}), 500
+
+        all_numbers = list(dict.fromkeys(number for values in group_items.values() for number in values))
+        status_by_number = {}
+        for offset in range(0, len(all_numbers), 500):
+            batch = all_numbers[offset:offset + 500]
+            marks = ",".join("?" for _ in batch)
+            rows = conn.execute(f"SELECT item_number, status FROM items WHERE item_number IN ({marks})", batch).fetchall()
+            status_by_number.update({str(row["item_number"]): row["status"] for row in rows})
+
+        to_ship = [number for number in all_numbers if status_by_number.get(number) == "보관중"]
+        now_str = database.local_now_str()
+        group_results = []
+        with conn:
+            for number in to_ship:
+                conn.execute("UPDATE items SET status = '출고완료', worker = '출고대기 일괄출고', updated_at = ? WHERE item_number = ? AND status = '보관중'",
+                             (now_str, number))
+                conn.execute("INSERT INTO scan_logs (item_number, action, worker, created_at) VALUES (?, '출고완료', '출고대기 일괄출고', ?)",
+                             (number, now_str))
+            for group in groups:
+                numbers = group_items[group]
+                shipped_count = sum(status_by_number.get(number) == "보관중" for number in numbers)
+                already_count = sum(status_by_number.get(number) == "출고완료" for number in numbers)
+                missing_count = sum(number not in status_by_number for number in numbers)
+                other_count = len(numbers) - shipped_count - already_count - missing_count
+                if shipped_count:
+                    conn.execute("INSERT INTO outbound_shipments (group_number, shipped_at, item_count) VALUES (?, ?, ?) "
+                                 "ON CONFLICT(group_number) DO UPDATE SET shipped_at = excluded.shipped_at, item_count = outbound_shipments.item_count + excluded.item_count",
+                                 (group, now_str, shipped_count))
+                if numbers and not missing_count and not other_count:
+                    conn.execute("DELETE FROM outbound_ready WHERE group_number = ?", (group,))
+                group_results.append({"group_number": group, "matched": len(numbers),
+                                      "shipped": shipped_count, "already_shipped": already_count,
+                                      "not_in_inventory": missing_count, "other_status": other_count})
+        shipped_total = len(to_ship)
+        return jsonify({"success": True, "shipped_count": shipped_total,
+                        "groups": group_results,
+                        "message": f"{len(groups)}개 그룹 처리, 상품 {shipped_total}건을 출고완료로 변경했습니다."})
     finally:
         conn.close()
 
