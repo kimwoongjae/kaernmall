@@ -205,6 +205,8 @@ def _assistant_inventory_context(question):
             "SELECT content, uploaded_at FROM international_shipping_upload WHERE id = 1"
         ).fetchone()
         shipping_status_by_number = {}
+        uploaded_groups_by_number = {}
+        uploaded_numbers_by_group = {}
         shipping_uploaded_at = ""
         if shipping_upload:
             shipping_uploaded_at = shipping_upload["uploaded_at"] or ""
@@ -216,13 +218,23 @@ def _assistant_inventory_context(question):
                 headers = next(parsed, [])
                 number_index = next((i for i, name in enumerate(headers) if name.strip() == "고유번호"), None)
                 status_index = next((i for i, name in enumerate(headers) if name.strip() == "상태"), None)
-                if number_index is not None and status_index is not None:
+                group_index = next((i for i, name in enumerate(headers) if name.strip() == "그룹"), None)
+                if number_index is not None:
                     for row in parsed:
-                        if len(row) > max(number_index, status_index):
+                        if len(row) > number_index:
                             item_number = row[number_index].strip()
-                            status_value = row[status_index].strip()
                             if item_number:
-                                shipping_status_by_number[item_number] = status_value
+                                if status_index is not None and len(row) > status_index:
+                                    shipping_status_by_number[item_number] = row[status_index].strip()
+                                if group_index is not None and len(row) > group_index:
+                                    group_number = row[group_index].strip()
+                                    if group_number:
+                                        uploaded_groups_by_number.setdefault(item_number, [])
+                                        if group_number not in uploaded_groups_by_number[item_number]:
+                                            uploaded_groups_by_number[item_number].append(group_number)
+                                        uploaded_numbers_by_group.setdefault(group_number, [])
+                                        if item_number not in uploaded_numbers_by_group[group_number]:
+                                            uploaded_numbers_by_group[group_number].append(item_number)
             except (UnicodeDecodeError, csv.Error):
                 shipping_status_by_number = {}
 
@@ -234,6 +246,14 @@ def _assistant_inventory_context(question):
             uploaded_status_counts[shipping_status] = uploaded_status_counts.get(shipping_status, 0) + 1
             if item_number in inventory_numbers:
                 inventory_shipping_status_counts[shipping_status] = inventory_shipping_status_counts.get(shipping_status, 0) + 1
+
+        outbound_rows = [dict(row) for row in conn.execute(
+            "SELECT group_number, updated_at, status FROM outbound_ready ORDER BY updated_at DESC, group_number"
+        ).fetchall()]
+        outbound_counts = {}
+        for row in outbound_rows:
+            status = row.get("status") or "보관"
+            outbound_counts[status] = outbound_counts.get(status, 0) + 1
 
         numbers = list(dict.fromkeys(re.findall(r"(?<!\d)\d{4,10}(?!\d)", question)))[:20]
         items = []
@@ -344,8 +364,45 @@ def _assistant_inventory_context(question):
             for item in items:
                 item["location_code"] = database.display_location_code(item["location_code"])
                 item["current_shipping_status"] = shipping_status_by_number.get(str(item["item_number"]).strip(), "")
+                item["group_numbers"] = uploaded_groups_by_number.get(str(item["item_number"]).strip(), [])
                 if numbers:
                     item["shipping_history"] = history_by_number.get(str(item["item_number"]), [])[-12:]
+
+        number_set = set(numbers)
+        outbound_matches = []
+        for group in outbound_rows:
+            member_numbers = uploaded_numbers_by_group.get(str(group["group_number"]), [])
+            if str(group["group_number"]) in number_set or number_set.intersection(member_numbers):
+                outbound_matches.append({
+                    **group,
+                    "status": group.get("status") or "보관",
+                    "item_numbers": member_numbers,
+                })
+        matched_member_numbers = list(dict.fromkeys(
+            number for group in outbound_matches for number in group["item_numbers"]
+        ))
+        inventory_by_number = {}
+        for offset in range(0, len(matched_member_numbers), 500):
+            batch = matched_member_numbers[offset:offset + 500]
+            if not batch:
+                continue
+            marks = ",".join("?" for _ in batch)
+            found_rows = conn.execute(
+                f"SELECT item_number, customer_name, location_code, status FROM items WHERE item_number IN ({marks})", batch
+            ).fetchall()
+            for row in found_rows:
+                inventory_by_number[str(row["item_number"])] = {
+                    "item_number": str(row["item_number"]),
+                    "customer_name": row["customer_name"] or "",
+                    "location_code": database.display_location_code(row["location_code"]),
+                    "status": row["status"] or "",
+                    "current_shipping_status": shipping_status_by_number.get(str(row["item_number"]), ""),
+                }
+        for group in outbound_matches:
+            group["inventory_items"] = [
+                inventory_by_number.get(number, {"item_number": number, "status": "재고조회에 없음"})
+                for number in group["item_numbers"]
+            ]
 
         return {
             "total_inventory_count": total_count,
@@ -363,6 +420,10 @@ def _assistant_inventory_context(question):
                 1 for number in inventory_numbers if not shipping_status_by_number.get(number)
             ),
             "shipping_status_upload_time": shipping_uploaded_at,
+            "outbound_group_count": len(outbound_rows),
+            "outbound_status_counts": [{"status": status, "count": count}
+                                        for status, count in sorted(outbound_counts.items())],
+            "outbound_matches": outbound_matches,
             "matched_count": len(items),
             "fuzzy_match": fuzzy_match,
             "items": items,
@@ -559,6 +620,31 @@ def api_assistant_chat():
 
     # 접수번호 검색은 모델 호출 없이 DB 조회 결과를 바로 반환해 AI 장애와 무관하게 쓸 수 있게 한다.
     requested_numbers = list(dict.fromkeys(re.findall(r"(?<!\d)\d{4,10}(?!\d)", question)))
+    if requested_numbers and context.get("outbound_matches") and any(
+            term in question for term in ("그룹", "출고", "발송")):
+        group_answers = []
+        for group in context["outbound_matches"]:
+            lines = [
+                f"그룹번호 {group['group_number']}",
+                f"출고대기 상태: {group['status']}",
+                f"처리일시: {group['updated_at']}",
+                f"현재상태업로드 연결 고유번호 {len(group['item_numbers'])}건: "
+                + (", ".join(group["item_numbers"]) if group["item_numbers"] else "없음"),
+            ]
+            for item in group["inventory_items"]:
+                lines.append(
+                    f"- {item['item_number']} / 고객 {item.get('customer_name') or '미등록'} / "
+                    f"보관자리 {item.get('location_code') or '미등록'} / "
+                    f"재고상태 {item.get('status') or '미등록'} / "
+                    f"현재 배송상태 {item.get('current_shipping_status') or '업로드 자료에 없음'}"
+                )
+            group_answers.append("\n".join(lines))
+        return jsonify({
+            "success": True,
+            "answer": "\n\n".join(group_answers),
+            "matched_count": len(context["outbound_matches"]),
+            "model": "창고 DB 통합 조회",
+        })
     if requested_numbers:
         if not context["items"]:
             answer = "재고조회 DB에서 해당 접수번호를 찾지 못했습니다."
@@ -1192,6 +1278,10 @@ def ship_outbound_ready_groups():
             return jsonify({"success": False, "message": "현재상태업로드 파일을 읽지 못했습니다."}), 500
 
         all_numbers = list(dict.fromkeys(number for values in group_items.values() for number in values))
+        group_by_number = {}
+        for group, numbers in group_items.items():
+            for number in numbers:
+                group_by_number.setdefault(number, group)
         status_by_number = {}
         for offset in range(0, len(all_numbers), 500):
             batch = all_numbers[offset:offset + 500]
@@ -1208,6 +1298,11 @@ def ship_outbound_ready_groups():
                              (now_str, number))
                 conn.execute("INSERT INTO scan_logs (item_number, action, worker, created_at) VALUES (?, '출고완료', '출고대기 일괄출고', ?)",
                              (number, now_str))
+                conn.execute(
+                    "INSERT INTO item_status_history (item_number, group_number, status, recorded_at, source_filename) "
+                    "VALUES (?, ?, '출고완료', ?, '출고대기 일괄출고')",
+                    (number, group_by_number.get(number, ""), now_str),
+                )
             for group in groups:
                 numbers = group_items[group]
                 shipped_count = sum(status_by_number.get(number) == "보관중" for number in numbers)
