@@ -592,14 +592,23 @@ def _assistant_chat_context(question):
     conn = database.get_connection()
     try:
         terms = list(dict.fromkeys(re.findall(r"(?<!\d)\d{4,10}(?!\d)", question)))
-        stop_words = {"어떻게", "처리", "처리했", "했어", "했는지", "알려줘", "알려", "찾아줘", "찾아", "그룹번호", "접수번호", "고유번호", "대화", "내용", "확인", "해줘", "해주세요", "했나요", "뭐야", "뭐", "저장", "출고", "입고", "작업", "기록", "메시지", "대해서", "관련", "했던", "했는", "어떤", "건을"}
-        for word in re.findall(r"[A-Za-z0-9가-힣]{2,}", question):
-            if word not in stop_words and not word.isdigit():
+        search_text = str(question or "").lower()
+        for phrase in (
+            "채팅내용", "채팅 내용", "대화내용", "대화 내용", "카카오톡", "채팅", "대화", "메시지", "메세지",
+            "보낸 내용", "보낸 메시지", "보낸 메세지", "작성한 내용", "찾아줘", "찾아", "검색해줘", "검색해",
+            "알려줘", "알려", "보여줘", "보여", "확인해줘", "확인", "내용", "기록", "말한", "말했던",
+            "누가", "어떤", "사람이", "에서", "한테", "에게", "으로", "관련", "대해서",
+        ):
+            search_text = search_text.replace(phrase, " ")
+        stop_words = {"어떻게", "처리", "했어", "했는지", "해줘", "해주세요", "했나요", "뭐야", "뭐", "저장", "출고", "입고", "작업", "했던", "했는", "건을", "내용을", "내용이", "내용은"}
+        for word in re.findall(r"[A-Za-z0-9가-힣]{2,}", search_text):
+            word = re.sub(r"(으로부터|한테서|에게서|에게|한테|에서|으로|와|과|은|는|이|가|을|를|의|도|만)$", "", word)
+            if word and word not in stop_words and not word.isdigit():
                 terms.append(word)
         terms = list(dict.fromkeys(terms))[:8]
         if terms:
-            clauses = " OR ".join("message LIKE ?" for _ in terms)
-            params = [f"%{term}%" for term in terms]
+            clauses = " OR ".join("message LIKE ? OR worker LIKE ?" for _ in terms)
+            params = [value for term in terms for value in (f"%{term}%", f"%{term}%")]
             rows = conn.execute(
                 f"SELECT id, worker, message, created_at, source FROM chat_messages WHERE {clauses} ORDER BY id DESC LIMIT 20",
                 params,
@@ -614,7 +623,7 @@ def _assistant_chat_context(question):
         ).fetchall()][::-1]
         for item in recent:
             item["message"] = str(item["message"] or "")[:900]
-        return {"matched_count": len(matches), "messages": matches or recent}
+        return {"matched_count": len(matches), "messages": matches or recent, "matched_messages": matches, "terms": terms}
     finally:
         conn.close()
 
@@ -1240,6 +1249,26 @@ def api_assistant_chat():
             "model": "현재상태업로드 DB 직접 조회",
         })
 
+    compact_question = re.sub(r"\s+", "", question)
+    asks_chat_search = any(term in compact_question for term in (
+        "채팅", "대화", "카카오톡", "메시지", "메세지", "보낸내용", "말한내용", "누가말", "대화기록"
+    ))
+    if asks_chat_search:
+        matched_messages = chat_context.get("matched_messages", [])
+        if matched_messages:
+            lines = [f"업무 대화에서 관련 기록 {len(matched_messages)}건을 찾았습니다."]
+            for entry in matched_messages[:40]:
+                source = "카카오톡 가져오기" if entry.get("source") == "kakao" else "업무 채팅"
+                text = str(entry.get("message") or "[첨부 파일]").strip()
+                lines.append(f"[{entry.get('created_at')}] {entry.get('worker') or '작업자'} ({source})\n{text}")
+            if len(matched_messages) > 40:
+                lines.append(f"나머지 {len(matched_messages) - 40}건은 채팅 검색에서 확인해주세요.")
+            return jsonify({"success": True, "answer": "\n\n".join(lines),
+                            "matched_count": len(matched_messages), "model": "공유 대화 직접 검색"})
+        return jsonify({"success": True,
+                        "answer": "공유 업무 채팅과 가져온 카카오톡 대화에서 일치하는 기록을 찾지 못했습니다. 작업자 이름이나 기억나는 단어를 더 넣어 다시 검색해주세요.",
+                        "matched_count": 0, "model": "공유 대화 직접 검색"})
+
     if context["items"]:
         answer = "\n\n".join(
             f"접수번호: {item.get('item_number') or '미등록'}\n"
@@ -1305,7 +1334,29 @@ def api_assistant_chat():
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError) as exc:
             app.logger.warning("Cloudflare AI model %s failed: %s", model, exc)
 
-    return jsonify({"success": False, "message": "Cloudflare AI가 답변하지 못했습니다. 잠시 후 다시 시도해주세요."}), 502
+    fallback_lines = ["AI 문장 생성 연결에 문제가 있어 저장된 자료를 직접 보여드립니다."]
+    if chat_context.get("matched_messages"):
+        fallback_lines.append("관련 업무 대화:")
+        fallback_lines.extend(
+            f"[{entry.get('created_at')}] {entry.get('worker') or '작업자'}: "
+            f"{str(entry.get('message') or '[첨부 파일]')[:700]}"
+            for entry in chat_context["matched_messages"][:30]
+        )
+    if context.get("inventory_status_counts"):
+        fallback_lines.append("재고 상태별 건수: " + ", ".join(
+            f"{row.get('status') or '미등록'} {row.get('count', 0)}건"
+            for row in context["inventory_status_counts"]
+        ))
+    if context.get("outbound_status_counts"):
+        fallback_lines.append("출고대기 상태별 그룹: " + ", ".join(
+            f"{row.get('status') or '미등록'} {row.get('count', 0)}개"
+            for row in context["outbound_status_counts"]
+        ))
+    if len(fallback_lines) == 1:
+        fallback_lines.append("질문에 작업자 이름, 접수번호, 그룹번호 또는 찾을 단어를 넣어주세요.")
+    return jsonify({"success": True, "answer": "\n".join(fallback_lines),
+                    "matched_count": chat_context.get("matched_count", 0),
+                    "model": "저장 데이터 대체 응답"})
 
 
 @app.route("/api/assistant/chat-summary", methods=["POST"])
