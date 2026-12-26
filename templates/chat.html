@@ -21,6 +21,20 @@
   .chat-reactions { display:flex; gap:.3rem; margin-top:.25rem; }
   .chat-reply-quote { border-left:3px solid #6c757d; background:#eef1f4; padding:.35rem .55rem; border-radius:.4rem; font-size:.8rem; margin-bottom:.25rem; max-width:100%; overflow-wrap:anywhere; cursor:pointer; }
   .chat-message-highlight { outline:3px solid #ffc107; outline-offset:3px; transition:outline-color .25s; }
+  #chatImageModal .modal-content { height:100dvh; border:0; border-radius:0; background:#101114; color:#fff; }
+  #chatImageModal .chat-image-stage { position:relative; display:grid; place-items:center; width:100%; height:100%; min-height:0; overflow:hidden; }
+  #chatImageLarge { display:block; width:100%; height:100%; min-width:0; min-height:0; max-width:100%; max-height:100%; object-fit:contain; user-select:none; -webkit-user-drag:none; }
+  #chatImageModal .chat-image-overlay { position:absolute; z-index:2; display:flex; align-items:center; gap:.55rem; }
+  #chatImageModal .chat-image-top { top:max(1rem, env(safe-area-inset-top)); left:1rem; right:1rem; justify-content:space-between; pointer-events:none; }
+  #chatImageModal .chat-image-top > * { pointer-events:auto; }
+  #chatImageModal .chat-image-actions { display:flex; gap:.55rem; }
+  #chatImageModal .chat-image-nav { top:50%; transform:translateY(-50%); }
+  #chatImageModal .chat-image-prev { left:max(.75rem, env(safe-area-inset-left)); }
+  #chatImageModal .chat-image-next { right:max(.75rem, env(safe-area-inset-right)); }
+  #chatImageModal .chat-image-control { display:grid; place-items:center; width:3rem; height:3rem; border:1px solid rgba(255,255,255,.28); border-radius:50%; color:#fff; background:rgba(20,20,24,.42); backdrop-filter:blur(7px); -webkit-backdrop-filter:blur(7px); text-decoration:none; }
+  #chatImageModal .chat-image-control:hover, #chatImageModal .chat-image-control:focus-visible { background:rgba(20,20,24,.72); color:#fff; }
+  #chatImageTitle { max-width:min(60vw, 38rem); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-shadow:0 1px 5px #000; }
+  #chatImageCount { padding:.35rem .7rem; border-radius:999px; background:rgba(20,20,24,.48); text-shadow:0 1px 4px #000; }
   #chatDateFloat { position:absolute; z-index:3; top:.55rem; left:50%; transform:translateX(-50%); pointer-events:none; opacity:.94; }
   #chatText { min-height:54px; max-height:140px; }
   @media(max-width:575.98px){ .chat-line { max-width:94%; } #chatMessages { min-height:45vh; height:55vh; } }
@@ -82,21 +96,23 @@
   </div>
 
   <div class="modal fade" id="chatImageModal" tabindex="-1" aria-labelledby="chatImageTitle" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-xl">
+    <div class="modal-dialog modal-fullscreen m-0">
       <div class="modal-content">
-        <div class="modal-header py-2">
-          <h2 id="chatImageTitle" class="modal-title fs-6 text-truncate">사진 미리보기</h2>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
-        </div>
-        <div class="modal-body text-center">
-          <div class="d-flex align-items-center justify-content-between gap-2">
-            <button id="chatImagePrevious" class="btn btn-dark btn-lg" type="button" aria-label="이전 사진"><i class="bi bi-chevron-left"></i></button>
-            <img id="chatImageLarge" class="img-fluid flex-grow-1" style="max-height:75vh;min-width:0" alt="채팅 사진 미리보기">
-            <button id="chatImageNext" class="btn btn-dark btn-lg" type="button" aria-label="다음 사진"><i class="bi bi-chevron-right"></i></button>
+        <div class="chat-image-stage">
+          <img id="chatImageLarge" alt="채팅 사진 미리보기">
+          <div class="chat-image-overlay chat-image-top">
+            <div>
+              <h2 id="chatImageTitle" class="h6 mb-1">사진 미리보기</h2>
+              <div id="chatImageCount" class="small d-inline-block"></div>
+            </div>
+            <div class="chat-image-actions">
+              <a id="chatImageDownload" class="chat-image-control" download aria-label="사진 다운로드" title="다운로드"><i class="bi bi-download fs-5"></i></a>
+              <button type="button" class="chat-image-control" data-bs-dismiss="modal" aria-label="닫기" title="닫기"><i class="bi bi-x-lg fs-5"></i></button>
+            </div>
           </div>
-          <div id="chatImageCount" class="small text-muted mt-2"></div>
+          <button id="chatImagePrevious" class="chat-image-overlay chat-image-nav chat-image-prev chat-image-control" type="button" aria-label="이전 사진"><i class="bi bi-chevron-left fs-4"></i></button>
+          <button id="chatImageNext" class="chat-image-overlay chat-image-nav chat-image-next chat-image-control" type="button" aria-label="다음 사진"><i class="bi bi-chevron-right fs-4"></i></button>
         </div>
-        <div class="modal-footer py-2"><a id="chatImageDownload" class="btn btn-primary" download><i class="bi bi-download me-1"></i>다운로드</a></div>
       </div>
     </div>
   </div>
