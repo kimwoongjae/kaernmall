@@ -37,6 +37,7 @@
   #chatImageTitle { max-width:min(60vw, 38rem); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-shadow:0 1px 5px #000; }
   #chatImageCount { padding:.35rem .7rem; border-radius:999px; background:rgba(20,20,24,.48); text-shadow:0 1px 4px #000; }
   #chatDateFloat { position:absolute; z-index:3; top:.55rem; left:50%; transform:translateX(-50%); pointer-events:none; opacity:.94; }
+  #chatJumpBottom { position:absolute; z-index:4; right:1rem; bottom:1rem; width:2.8rem; height:2.8rem; display:grid; place-items:center; border:1px solid rgba(0,0,0,.12); border-radius:50%; box-shadow:0 .2rem .65rem rgba(0,0,0,.22); }
   #chatText { min-height:54px; max-height:140px; }
   @media(max-width:575.98px){ .chat-line { max-width:94%; } #chatMessages { min-height:45vh; height:55vh; } .chat-shell.chat-tools-closed #chatMessages { height:62vh; } }
 </style>
@@ -78,6 +79,7 @@
       <div id="chatMessages" class="rounded-3 p-2 p-md-3 d-flex flex-column gap-2" aria-live="polite">
         <div class="text-center text-muted py-5">대화를 불러오는 중...</div>
       </div>
+      <button id="chatJumpBottom" class="btn btn-light d-none" type="button" aria-label="채팅 맨 아래로 이동" title="최신 대화로 이동"><i class="bi bi-arrow-down fs-5"></i></button>
     </div>
     <div id="chatReplyPreview" class="alert alert-primary py-2 px-3 mt-2 mb-0 d-none d-flex justify-content-between align-items-center gap-2">
       <span id="chatReplyText" class="small text-truncate"></span>
@@ -375,6 +377,7 @@ async function loadSharedChat(initial = false) {
     }
     if (initial || nearBottom) chatMessages.scrollTop = chatMessages.scrollHeight;
     updateFloatingChatDate();
+    updateChatJumpBottom();
     chatFirstLoad = false;
   } catch (error) {
     if (chatFirstLoad) chatMessages.innerHTML = `<div class="text-center text-danger py-5">${error.message}</div>`;
@@ -408,6 +411,7 @@ async function loadOlderChat() {
     chatOlderReached = items.length < 100;
     chatMessages.scrollTop = oldTop + (chatMessages.scrollHeight - oldHeight);
     updateFloatingChatDate();
+    updateChatJumpBottom();
   } catch (error) {
     showChatNotice(error.message, true);
   } finally {
@@ -448,6 +452,7 @@ document.getElementById('chatForm').addEventListener('submit', async event => {
       appendChatItem(data.message);
       chatLastId = Math.max(chatLastId, data.message.id);
       chatMessages.scrollTop = chatMessages.scrollHeight;
+      updateChatJumpBottom();
     }
     chatText.value = '';
     chatReplyTarget = null;
@@ -611,6 +616,7 @@ document.getElementById('chatSearchForm').addEventListener('submit', async event
     status.textContent = data.total > 300 ? `${data.total}건 중 최근 300건 표시` : `${data.total}건 검색됨`;
     if (!data.messages?.length) chatMessages.innerHTML = '<div class="text-center text-muted py-5">검색 결과가 없습니다.</div>';
     updateFloatingChatDate();
+    updateChatJumpBottom();
   } catch (error) { status.textContent = error.message; }
 });
 document.getElementById('chatSearchClear').addEventListener('click', async () => {
@@ -629,7 +635,15 @@ function updateFloatingChatDate() {
   chatDateFloat.textContent = `${year}년 ${month}월 ${day}일`;
   chatDateFloat.classList.remove('d-none');
 }
+function updateChatJumpBottom() {
+  const distanceFromBottom = chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight;
+  document.getElementById('chatJumpBottom').classList.toggle('d-none', distanceFromBottom < 120);
+}
+document.getElementById('chatJumpBottom').addEventListener('click', () => {
+  chatMessages.scrollTo({ top: chatMessages.scrollHeight, behavior: 'smooth' });
+});
 chatMessages.addEventListener('scroll', updateFloatingChatDate, { passive: true });
+chatMessages.addEventListener('scroll', updateChatJumpBottom, { passive: true });
 window.addEventListener('resize', updateFloatingChatDate);
 
 function notifyNewChatMessage(item) {

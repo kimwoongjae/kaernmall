@@ -291,10 +291,14 @@ def api_chat_messages():
 
         worker = str(request.form.get("worker", "작업자1")).strip()[:60] or "작업자1"
         message = str(request.form.get("message", "")).strip()
-        try:
-            reply_to_id = int(request.form.get("reply_to_id", "")) or None
-        except (TypeError, ValueError):
-            return jsonify({"success": False, "message": "답장 대상이 올바르지 않습니다."}), 400
+        raw_reply_to_id = str(request.form.get("reply_to_id", "")).strip()
+        if raw_reply_to_id:
+            try:
+                reply_to_id = int(raw_reply_to_id) or None
+            except (TypeError, ValueError):
+                return jsonify({"success": False, "message": "답장 대상이 올바르지 않습니다."}), 400
+        else:
+            reply_to_id = None
         if reply_to_id and not conn.execute("SELECT 1 FROM chat_messages WHERE id = ?", (reply_to_id,)).fetchone():
             return jsonify({"success": False, "message": "답장하려는 메시지를 찾을 수 없습니다."}), 404
         files = [file for file in request.files.getlist("files") if file and file.filename]
