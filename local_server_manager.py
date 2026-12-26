@@ -15,12 +15,14 @@ import urllib.request
 import zipfile
 from io import BytesIO
 from pathlib import Path, PurePosixPath
+from datetime import datetime
 
 
 OWNER = "kimwoongjae"
 REPOSITORY = "kaernmall"
 BRANCH = "main"
 POLL_SECONDS = 300
+BACKUP_INTERVAL_SECONDS = 6 * 60 * 60
 TUNNEL_URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.IGNORECASE)
 SCRIPT_DIR = Path(__file__).resolve().parent
 PORT = int(os.environ.get("KAERU_LOCAL_PORT", "5055"))
@@ -29,6 +31,8 @@ LOCAL_APP_DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Loca
 RUNTIME_DIR = LOCAL_APP_DATA / "KaeruMallWarehouse"
 RELEASES_DIR = RUNTIME_DIR / "releases"
 DATA_DIR = RUNTIME_DIR / "data"
+BACKUP_DIR = RUNTIME_DIR / "backups"
+CHAT_FILES_DIR = Path(os.environ.get("KAERU_CHAT_UPLOAD_DIR", r"C:\KaeruChatFiles"))
 LOG_DIR = RUNTIME_DIR / "logs"
 DB_PATH = DATA_DIR / "warehouse.db"
 VENV_DIR = RUNTIME_DIR / "venv"
@@ -61,7 +65,7 @@ def run(command: list[str], *, cwd: Path | None = None, check: bool = True) -> s
 
 
 def ensure_runtime() -> None:
-    for path in (RUNTIME_DIR, RELEASES_DIR, DATA_DIR, LOG_DIR):
+    for path in (RUNTIME_DIR, RELEASES_DIR, DATA_DIR, LOG_DIR, BACKUP_DIR):
         path.mkdir(parents=True, exist_ok=True)
     if not DB_PATH.exists():
         source_db = SCRIPT_DIR / "warehouse.db"
@@ -76,6 +80,52 @@ def ensure_runtime() -> None:
                 source.close()
         else:
             log("기존 PC 데이터베이스가 없어 새 데이터베이스로 시작합니다.")
+
+
+def backup_local_data() -> None:
+    """Save a consistent SQLite snapshot and preserve chat uploads on the PC."""
+    if not DB_PATH.exists():
+        log("자동 백업 대기: 창고 데이터베이스가 아직 생성되지 않았습니다.")
+        return
+
+    now = datetime.now()
+    stamp = now.strftime("%Y-%m-%d_%H%M%S")
+    snapshot = BACKUP_DIR / "warehouse_latest.db"
+    temporary = BACKUP_DIR / f"warehouse_latest_{stamp}.db.tmp"
+    source = sqlite3.connect(f"file:{DB_PATH.as_posix()}?mode=ro", uri=True, timeout=30)
+    target = sqlite3.connect(temporary, timeout=30)
+    try:
+        source.backup(target)
+        target.commit()
+    finally:
+        target.close()
+        source.close()
+    os.replace(temporary, snapshot)
+    daily_snapshot = BACKUP_DIR / f"warehouse_{now:%Y-%m-%d}.db"
+    if not daily_snapshot.exists():
+        daily_temporary = daily_snapshot.with_suffix(".db.tmp")
+        shutil.copy2(snapshot, daily_temporary)
+        os.replace(daily_temporary, daily_snapshot)
+
+    copied_files = 0
+    if CHAT_FILES_DIR.is_dir():
+        archived_chat_files = BACKUP_DIR / "chat_files"
+
+        def copy_if_changed(source_path: str, target_path: str) -> str:
+            nonlocal copied_files
+            source_file = Path(source_path)
+            target_file = Path(target_path)
+            if (target_file.is_file() and target_file.stat().st_size == source_file.stat().st_size
+                    and target_file.stat().st_mtime_ns >= source_file.stat().st_mtime_ns):
+                return str(target_file)
+            target_file.parent.mkdir(parents=True, exist_ok=True)
+            result = shutil.copy2(source_file, target_file)
+            copied_files += 1
+            return result
+
+        shutil.copytree(CHAT_FILES_DIR, archived_chat_files, dirs_exist_ok=True, copy_function=copy_if_changed)
+
+    log(f"C드라이브 자동 백업 완료: {snapshot}, {daily_snapshot} (첨부파일 신규/변경 {copied_files}개)")
 
 
 def latest_github_sha() -> str:
@@ -349,6 +399,7 @@ def main() -> int:
     MANAGER_PID_FILE.write_text(str(os.getpid()), encoding="ascii")
     log("카에루몰 메인 컴퓨터 서버 관리자를 시작합니다.")
     log(f"창고 데이터 파일: {DB_PATH}")
+    log(f"자동 백업 폴더: {BACKUP_DIR}")
     log(f"GitHub 업데이트 확인 간격: {POLL_SECONDS}초")
 
     try:
@@ -361,6 +412,7 @@ def main() -> int:
 
         next_poll = time.monotonic()
         next_url_check = time.monotonic()
+        next_backup = 0.0
         while True:
             if STOP_REQUEST_FILE.exists():
                 STOP_REQUEST_FILE.unlink(missing_ok=True)
@@ -370,6 +422,13 @@ def main() -> int:
                 return 0
 
             now = time.monotonic()
+            if now >= next_backup:
+                try:
+                    backup_local_data()
+                except Exception as exc:
+                    log(f"C드라이브 자동 백업 실패: {exc}")
+                next_backup = time.monotonic() + BACKUP_INTERVAL_SECONDS
+
             if now >= next_url_check:
                 update_public_url()
                 next_url_check = now + 2
