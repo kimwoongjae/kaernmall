@@ -12,6 +12,8 @@
   .chat-line.mine .chat-bubble { background:#dce9ff; border-color:#c7dcff; }
   .chat-attachment { display:block; margin-top:.4rem; }
   .chat-attachment img { max-height:280px; width:auto; object-fit:contain; border-radius:.7rem; }
+  .chat-date-separator { align-self:center; margin:.5rem 0; padding:.25rem .7rem; border-radius:999px; background:#e9ecef; color:#495057; font-size:.8rem; }
+  #chatDateFloat { position:absolute; z-index:3; top:.55rem; left:50%; transform:translateX(-50%); pointer-events:none; opacity:.94; }
   #chatText { min-height:54px; max-height:140px; }
   @media(max-width:575.98px){ .chat-line { max-width:94%; } #chatMessages { min-height:45vh; height:55vh; } }
 </style>
@@ -22,27 +24,46 @@
     <div class="d-flex flex-wrap align-items-center gap-2">
       <h1 class="h4 fw-bold mb-0"><i class="bi bi-chat-dots-fill text-primary me-2"></i>업무 채팅</h1>
       <span class="badge text-bg-success">공유 대화</span>
-      <span class="small text-muted ms-auto">작성자: <strong id="chatWorker"></strong></span>
+      <label class="small text-muted ms-auto d-flex align-items-center gap-2">작업자
+        <select id="chatWorkerSelect" class="form-select form-select-sm" style="width:auto;min-width:130px" aria-label="공용 작업자 선택"></select>
+      </label>
     </div>
     <div class="d-flex flex-wrap gap-2 mt-3">
       <label class="btn btn-outline-secondary btn-sm mb-0" for="kakaoImportFile"><i class="bi bi-clock-history me-1"></i>카카오톡 대화 가져오기</label>
       <input id="kakaoImportFile" type="file" class="d-none" accept=".txt,text/plain">
-      <span class="small text-muted align-self-center">대화 텍스트는 DB에, 업로드 파일은 서버 컴퓨터의 C:\KaeruChatFiles에 저장됩니다. 작성자 이름은 작업자 선택값이며 로그인 인증은 아닙니다.</span>
+      <span class="small text-muted align-self-center">작업자 이름은 서버 공용 목록입니다. 다른 기기에서도 같은 이름을 선택하면 같은 작업자로 연결됩니다. 로그인 인증은 아닙니다. 업로드 파일은 서버의 C:\KaeruChatFiles에 저장됩니다.</span>
     </div>
     <div id="chatNotice" class="small mt-2"></div>
   </div>
 
   <div class="card p-2 p-md-3 mb-3">
-    <div id="chatMessages" class="rounded-3 p-2 p-md-3 d-flex flex-column gap-2" aria-live="polite">
-      <div class="text-center text-muted py-5">대화를 불러오는 중...</div>
+    <div class="position-relative">
+      <span id="chatDateFloat" class="badge text-bg-secondary d-none"></span>
+      <div id="chatMessages" class="rounded-3 p-2 p-md-3 d-flex flex-column gap-2" aria-live="polite">
+        <div class="text-center text-muted py-5">대화를 불러오는 중...</div>
+      </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+      <form id="chatSearchForm" class="d-flex gap-2 flex-grow-1">
+        <input id="chatSearchInput" class="form-control form-control-sm" maxlength="100" placeholder="대화·작업자·파일 검색" aria-label="대화 검색">
+        <button class="btn btn-outline-secondary btn-sm" type="submit"><i class="bi bi-search me-1"></i>검색</button>
+        <button id="chatSearchClear" class="btn btn-outline-secondary btn-sm" type="button">전체 대화</button>
+      </form>
+      <span id="chatSearchStatus" class="small text-muted"></span>
     </div>
     <form id="chatForm" class="d-flex gap-2 align-items-end mt-2" enctype="multipart/form-data">
+      <label class="btn btn-outline-primary mb-1" for="chatCamera" title="카메라로 촬영"><i class="bi bi-camera-fill fs-5"></i><span class="visually-hidden">사진 촬영</span></label>
+      <input id="chatCamera" type="file" class="d-none" accept="image/*" capture="environment">
       <label class="btn btn-outline-primary mb-1" for="chatFiles" title="사진 또는 파일 첨부"><i class="bi bi-paperclip fs-5"></i><span class="visually-hidden">파일 첨부</span></label>
       <input id="chatFiles" name="files" type="file" class="d-none" multiple accept="image/*,.pdf,.txt,.csv,.xlsx,.docx,.zip">
       <textarea id="chatText" class="form-control" maxlength="5000" placeholder="메시지를 입력하세요. Enter 전송, Shift+Enter 줄바꿈" aria-label="채팅 메시지"></textarea>
       <button id="chatSend" class="btn btn-primary fw-bold mb-1" type="submit"><i class="bi bi-send-fill me-1"></i>전송</button>
     </form>
     <div id="chatFileNames" class="small text-muted mt-1"></div>
+    <div class="small mt-2 d-flex align-items-center gap-2">
+      <button id="chatNotificationEnable" class="btn btn-outline-warning btn-sm" type="button"><i class="bi bi-bell me-1"></i>알림 켜기</button>
+      <span id="chatNotificationStatus" class="text-muted">새 메시지 알림은 이 기기에서 켜주세요.</span>
+    </div>
   </div>
 
   <div class="card p-3 p-md-4">
@@ -60,12 +81,78 @@
 <script>
 const chatMessages = document.getElementById('chatMessages');
 const chatText = document.getElementById('chatText');
+const chatWorkerSelect = document.getElementById('chatWorkerSelect');
+const chatDateFloat = document.getElementById('chatDateFloat');
 let chatLastId = 0;
 let chatFirstLoad = true;
 let chatBusy = false;
-document.getElementById('chatWorker').textContent = getWorkerName();
+let chatSearchActive = false;
+let lastRenderedChatDate = '';
+let chatNotificationsEnabled = ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('km_chat_notifications') === '1');
+let chatAudioContext = null;
+
+function chatDateParts(value) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!match) return { key: '', label: String(value || ''), time: '' };
+  return { key: `${match[1]}-${match[2]}-${match[3]}`, label: `${Number(match[2])}월 ${Number(match[3])}일`, time: `${match[4]}:${match[5]}` };
+}
+
+function appendChatItem(item) {
+  const parts = chatDateParts(item.created_at);
+  if (parts.key && parts.key !== lastRenderedChatDate) {
+    const separator = document.createElement('div');
+    separator.className = 'chat-date-separator';
+    separator.textContent = parts.label;
+    separator.dataset.chatDate = parts.key;
+    chatMessages.appendChild(separator);
+    lastRenderedChatDate = parts.key;
+  }
+  chatMessages.appendChild(renderChatMessage(item));
+}
+
+function applyChatWorkerName(name) {
+  localStorage.setItem('km_worker', name);
+  if (typeof renderWorkerName === 'function') renderWorkerName(name);
+  window.dispatchEvent(new CustomEvent('kaeru-worker-changed', { detail: { worker: name } }));
+}
+
+async function loadChatWorkers() {
+  const current = getWorkerName();
+  try {
+    let response = await fetch('/api/chat/workers', { cache: 'no-store' });
+    let data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '작업자 목록을 불러오지 못했습니다.');
+    if (!(data.workers || []).includes(current)) {
+      response = await fetch('/api/chat/workers', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: current })
+      });
+      data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || '작업자 이름을 저장하지 못했습니다.');
+      response = await fetch('/api/chat/workers', { cache: 'no-store' });
+      data = await response.json();
+    }
+    chatWorkerSelect.replaceChildren();
+    for (const name of data.workers || []) {
+      const option = document.createElement('option');
+      option.value = name; option.textContent = name;
+      chatWorkerSelect.appendChild(option);
+    }
+    if (![...(data.workers || [])].includes(current)) {
+      const option = document.createElement('option'); option.value = current; option.textContent = current;
+      chatWorkerSelect.appendChild(option);
+    }
+    chatWorkerSelect.value = current;
+  } catch (error) { showChatNotice(error.message, true); }
+}
+
+chatWorkerSelect.addEventListener('change', () => applyChatWorkerName(chatWorkerSelect.value));
 window.addEventListener('kaeru-worker-changed', event => {
-  document.getElementById('chatWorker').textContent = event.detail?.worker || getWorkerName();
+  const name = event.detail?.worker || getWorkerName();
+  if (![...chatWorkerSelect.options].some(option => option.value === name)) {
+    const option = document.createElement('option'); option.value = name; option.textContent = name;
+    chatWorkerSelect.appendChild(option);
+  }
+  chatWorkerSelect.value = name;
 });
 
 function renderChatMessage(item) {
@@ -73,8 +160,9 @@ function renderChatMessage(item) {
   line.className = `chat-line ${item.worker === getWorkerName() ? 'mine' : 'other'}`;
   const meta = document.createElement('div');
   meta.className = 'chat-meta';
-  const date = String(item.created_at || '').replace('T', ' ');
-  meta.textContent = `${item.worker || '작업자'} · ${date}${item.source === 'kakao' ? ' · 가져온 대화' : ''}`;
+  const date = chatDateParts(item.created_at);
+  line.dataset.chatDate = date.key;
+  meta.textContent = `${item.worker || '작업자'} · ${date.time || item.created_at || ''}${item.source === 'kakao' ? ' · 가져온 대화' : ''}`;
   line.appendChild(meta);
   if (item.message) {
     const bubble = document.createElement('div');
@@ -105,7 +193,7 @@ function renderChatMessage(item) {
 }
 
 async function loadSharedChat(initial = false) {
-  if (chatBusy || document.visibilityState !== 'visible') return;
+  if (chatBusy || chatSearchActive || document.visibilityState !== 'visible') return;
   chatBusy = true;
   const nearBottom = chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight < 100;
   try {
@@ -113,14 +201,16 @@ async function loadSharedChat(initial = false) {
     const response = await fetch(url, { cache: 'no-store' });
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.message || '채팅을 불러오지 못했습니다.');
-    if (initial) chatMessages.replaceChildren();
+    if (initial) { chatMessages.replaceChildren(); lastRenderedChatDate = ''; }
     for (const item of data.messages || []) {
       if (item.id <= chatLastId) continue;
-      chatMessages.appendChild(renderChatMessage(item));
+      appendChatItem(item);
       chatLastId = Math.max(chatLastId, item.id);
+      if (!initial && item.worker !== getWorkerName()) notifyNewChatMessage(item);
     }
     if (initial && !chatLastId) chatMessages.innerHTML = '<div class="text-center text-muted py-5">아직 대화가 없습니다. 첫 메시지를 남겨보세요.</div>';
     if (initial || nearBottom) chatMessages.scrollTop = chatMessages.scrollHeight;
+    updateFloatingChatDate();
     chatFirstLoad = false;
   } catch (error) {
     if (chatFirstLoad) chatMessages.innerHTML = `<div class="text-center text-danger py-5">${error.message}</div>`;
@@ -130,7 +220,7 @@ async function loadSharedChat(initial = false) {
 document.getElementById('chatForm').addEventListener('submit', async event => {
   event.preventDefault();
   const message = chatText.value.trim();
-  const files = document.getElementById('chatFiles').files;
+  const files = [...document.getElementById('chatFiles').files, ...document.getElementById('chatCamera').files];
   if (!message && !files.length) return;
   const form = new FormData();
   form.append('worker', getWorkerName());
@@ -138,16 +228,24 @@ document.getElementById('chatForm').addEventListener('submit', async event => {
   for (const file of files) form.append('files', file);
   const button = document.getElementById('chatSend');
   button.disabled = true;
+  const wasSearching = chatSearchActive;
+  chatSearchActive = false;
   try {
     const response = await fetch('/api/chat/messages', { method: 'POST', body: form });
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.message || '메시지를 보내지 못했습니다.');
-    if (chatFirstLoad) chatMessages.replaceChildren();
-    chatMessages.appendChild(renderChatMessage(data.message));
-    chatLastId = Math.max(chatLastId, data.message.id);
-    chatMessages.scrollTop = chatMessages.scrollHeight;
+    if (wasSearching) {
+      chatLastId = 0;
+      await loadSharedChat(true);
+    } else {
+      if (chatFirstLoad) { chatMessages.replaceChildren(); lastRenderedChatDate = ''; }
+      appendChatItem(data.message);
+      chatLastId = Math.max(chatLastId, data.message.id);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
     chatText.value = '';
     document.getElementById('chatFiles').value = '';
+    document.getElementById('chatCamera').value = '';
     document.getElementById('chatFileNames').textContent = '';
   } catch (error) { showChatNotice(error.message, true); }
   finally { button.disabled = false; chatText.focus(); }
@@ -155,8 +253,81 @@ document.getElementById('chatForm').addEventListener('submit', async event => {
 chatText.addEventListener('keydown', event => {
   if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); document.getElementById('chatForm').requestSubmit(); }
 });
-document.getElementById('chatFiles').addEventListener('change', event => {
-  document.getElementById('chatFileNames').textContent = [...event.target.files].map(file => file.name).join(' · ');
+function updateSelectedChatFiles() {
+  const files = [...document.getElementById('chatFiles').files, ...document.getElementById('chatCamera').files];
+  document.getElementById('chatFileNames').textContent = files.map(file => file.name).join(' · ');
+}
+document.getElementById('chatFiles').addEventListener('change', updateSelectedChatFiles);
+document.getElementById('chatCamera').addEventListener('change', updateSelectedChatFiles);
+
+document.getElementById('chatSearchForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const query = document.getElementById('chatSearchInput').value.trim();
+  if (!query) return;
+  const status = document.getElementById('chatSearchStatus');
+  status.textContent = '검색 중...';
+  chatSearchActive = true;
+  try {
+    const response = await fetch(`/api/chat/search?q=${encodeURIComponent(query)}`, { cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '검색하지 못했습니다.');
+    chatMessages.replaceChildren(); lastRenderedChatDate = '';
+    chatLastId = 0;
+    for (const item of data.messages || []) { appendChatItem(item); chatLastId = Math.max(chatLastId, item.id); }
+    chatMessages.scrollTop = 0;
+    status.textContent = data.total > 300 ? `${data.total}건 중 최근 300건 표시` : `${data.total}건 검색됨`;
+    if (!data.messages?.length) chatMessages.innerHTML = '<div class="text-center text-muted py-5">검색 결과가 없습니다.</div>';
+    updateFloatingChatDate();
+  } catch (error) { status.textContent = error.message; }
+});
+document.getElementById('chatSearchClear').addEventListener('click', async () => {
+  document.getElementById('chatSearchInput').value = '';
+  document.getElementById('chatSearchStatus').textContent = '';
+  chatSearchActive = false; chatLastId = 0;
+  await loadSharedChat(true);
+});
+
+function updateFloatingChatDate() {
+  const box = chatMessages.getBoundingClientRect();
+  const firstVisible = [...chatMessages.querySelectorAll('.chat-line')].find(line => line.getBoundingClientRect().bottom > box.top + 35);
+  const key = firstVisible?.dataset.chatDate || '';
+  if (!key) { chatDateFloat.classList.add('d-none'); return; }
+  const [year, month, day] = key.split('-').map(Number);
+  chatDateFloat.textContent = `${year}년 ${month}월 ${day}일`;
+  chatDateFloat.classList.remove('d-none');
+}
+chatMessages.addEventListener('scroll', updateFloatingChatDate, { passive: true });
+window.addEventListener('resize', updateFloatingChatDate);
+
+function notifyNewChatMessage(item) {
+  if (!chatNotificationsEnabled) return;
+  try {
+    if (!chatAudioContext) chatAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+    if (chatAudioContext.state === 'suspended') chatAudioContext.resume();
+    const oscillator = chatAudioContext.createOscillator();
+    const gain = chatAudioContext.createGain();
+    oscillator.frequency.value = 880; gain.gain.value = 0.04;
+    oscillator.connect(gain); gain.connect(chatAudioContext.destination);
+    oscillator.start(); oscillator.stop(chatAudioContext.currentTime + 0.12);
+  } catch (_) {}
+  if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    const notice = new Notification(`${item.worker || '새 메시지'}의 채팅`, { body: item.message || '파일을 보냈습니다.', tag: `kaeru-chat-${item.id}` });
+    notice.onclick = () => { window.focus(); notice.close(); };
+  }
+}
+document.getElementById('chatNotificationEnable').addEventListener('click', async () => {
+  if (!('Notification' in window)) {
+    document.getElementById('chatNotificationStatus').textContent = '이 브라우저는 알림을 지원하지 않습니다.';
+    return;
+  }
+  const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+  chatNotificationsEnabled = permission === 'granted';
+  localStorage.setItem('km_chat_notifications', chatNotificationsEnabled ? '1' : '0');
+  document.getElementById('chatNotificationStatus').textContent = chatNotificationsEnabled
+    ? '이 기기에서 새 메시지 알림과 소리를 켰습니다.' : '브라우저 알림이 차단되어 있습니다.';
+  if (chatNotificationsEnabled) {
+    try { chatAudioContext = new (window.AudioContext || window.webkitAudioContext)(); await chatAudioContext.resume(); } catch (_) {}
+  }
 });
 
 function showChatNotice(message, error = false) {
@@ -198,6 +369,7 @@ document.getElementById('chatAiForm').addEventListener('submit', async event => 
   finally { button.disabled = false; }
 });
 
+loadChatWorkers();
 loadSharedChat(true);
 setInterval(() => loadSharedChat(false), 2500);
 </script>

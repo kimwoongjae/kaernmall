@@ -174,12 +174,23 @@
             const nameNode = document.getElementById('headerWorkerName');
             if (nameNode) nameNode.textContent = name;
         }
-        function editWorkerName() {
+        async function editWorkerName() {
             const entered = prompt('작업자 이름 또는 닉네임을 입력하세요:', getWorkerName());
             if (entered === null) return;
             const name = entered.trim();
             if (!name) {
                 alert('작업자 이름을 입력해주세요.');
+                return;
+            }
+            try {
+                const response = await fetch('/api/chat/workers', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name })
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.message || '작업자 이름을 저장하지 못했습니다.');
+            } catch (error) {
+                alert(`서버에 작업자 이름을 저장하지 못했습니다: ${error.message}`);
                 return;
             }
             localStorage.setItem(WORKER_STORAGE_KEY, name);

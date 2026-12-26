@@ -223,6 +223,27 @@ def chat_page():
     return render_template("chat.html")
 
 
+@app.route("/api/chat/workers", methods=["GET", "POST"])
+def api_chat_workers():
+    conn = database.get_connection()
+    try:
+        if request.method == "GET":
+            rows = conn.execute("SELECT name FROM chat_workers ORDER BY name COLLATE NOCASE").fetchall()
+            return jsonify({"success": True, "workers": [row["name"] for row in rows]})
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("name", "")).strip()[:60]
+        if not name:
+            return jsonify({"success": False, "message": "작업자 이름을 입력해주세요."}), 400
+        with conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO chat_workers (name, created_at) VALUES (?, ?)",
+                (name, database.local_now_str()),
+            )
+        return jsonify({"success": True, "name": name})
+    finally:
+        conn.close()
+
+
 @app.route("/api/chat/messages", methods=["GET", "POST"])
 def api_chat_messages():
     conn = database.get_connection()
@@ -275,6 +296,10 @@ def api_chat_messages():
             upload_dir = _chat_upload_directory()
             upload_dir.mkdir(parents=True, exist_ok=True)
             with conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO chat_workers (name, created_at) VALUES (?, ?)",
+                    (worker, database.local_now_str()),
+                )
                 cursor = conn.execute(
                     "INSERT INTO chat_messages (worker, message, created_at, source) VALUES (?, ?, ?, 'chat')",
                     (worker, message, database.local_now_str()),
@@ -301,6 +326,27 @@ def api_chat_messages():
                 except OSError:
                     pass
             raise
+    finally:
+        conn.close()
+
+
+@app.route("/api/chat/search")
+def api_chat_search():
+    query = str(request.args.get("q", "")).strip()[:100]
+    if not query:
+        return jsonify({"success": False, "message": "검색어를 입력해주세요."}), 400
+    conn = database.get_connection()
+    try:
+        pattern = f"%{query}%"
+        where = "(m.message LIKE ? OR m.worker LIKE ? OR EXISTS (SELECT 1 FROM chat_attachments a WHERE a.message_id = m.id AND a.original_name LIKE ?))"
+        params = (pattern, pattern, pattern)
+        total = conn.execute(f"SELECT COUNT(*) FROM chat_messages m WHERE {where}", params).fetchone()[0]
+        rows = conn.execute(
+            f"SELECT m.id, m.worker, m.message, m.created_at, m.source FROM chat_messages m WHERE {where} ORDER BY m.created_at, m.id LIMIT 300",
+            params,
+        ).fetchall()
+        return jsonify({"success": True, "query": query, "total": total,
+                        "messages": _chat_messages_by_ids(conn, rows)})
     finally:
         conn.close()
 
