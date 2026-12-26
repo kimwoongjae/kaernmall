@@ -19,7 +19,8 @@
   .chat-line.mine .chat-actions-toggle { align-self:flex-end; }
   .chat-actions { display:flex; gap:.35rem; flex-wrap:wrap; margin-top:.25rem; }
   .chat-reactions { display:flex; gap:.3rem; margin-top:.25rem; }
-  .chat-reply-quote { border-left:3px solid #6c757d; background:#eef1f4; padding:.35rem .55rem; border-radius:.4rem; font-size:.8rem; margin-bottom:.25rem; max-width:100%; overflow-wrap:anywhere; }
+  .chat-reply-quote { border-left:3px solid #6c757d; background:#eef1f4; padding:.35rem .55rem; border-radius:.4rem; font-size:.8rem; margin-bottom:.25rem; max-width:100%; overflow-wrap:anywhere; cursor:pointer; }
+  .chat-message-highlight { outline:3px solid #ffc107; outline-offset:3px; transition:outline-color .25s; }
   #chatDateFloat { position:absolute; z-index:3; top:.55rem; left:50%; transform:translateX(-50%); pointer-events:none; opacity:.94; }
   #chatText { min-height:54px; max-height:140px; }
   @media(max-width:575.98px){ .chat-line { max-width:94%; } #chatMessages { min-height:45vh; height:55vh; } }
@@ -84,7 +85,14 @@
           <h2 id="chatImageTitle" class="modal-title fs-6 text-truncate">사진 미리보기</h2>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button>
         </div>
-        <div class="modal-body text-center"><img id="chatImageLarge" class="img-fluid" style="max-height:75vh" alt="채팅 사진 미리보기"></div>
+        <div class="modal-body text-center">
+          <div class="d-flex align-items-center justify-content-between gap-2">
+            <button id="chatImagePrevious" class="btn btn-dark btn-lg" type="button" aria-label="이전 사진"><i class="bi bi-chevron-left"></i></button>
+            <img id="chatImageLarge" class="img-fluid flex-grow-1" style="max-height:75vh;min-width:0" alt="채팅 사진 미리보기">
+            <button id="chatImageNext" class="btn btn-dark btn-lg" type="button" aria-label="다음 사진"><i class="bi bi-chevron-right"></i></button>
+          </div>
+          <div id="chatImageCount" class="small text-muted mt-2"></div>
+        </div>
         <div class="modal-footer py-2"><a id="chatImageDownload" class="btn btn-primary" download><i class="bi bi-download me-1"></i>다운로드</a></div>
       </div>
     </div>
@@ -104,6 +112,9 @@ let chatBusy = false;
 let chatSearchActive = false;
 let lastRenderedChatDate = '';
 let chatReplyTarget = null;
+let chatGalleryButtons = [];
+let chatGalleryIndex = 0;
+let chatGalleryTouchStartX = null;
 let chatNotificationsEnabled = ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('km_chat_notifications') === '1');
 let chatAudioContext = null;
 
@@ -187,6 +198,10 @@ function renderChatMessage(item) {
     const quote = document.createElement('div');
     quote.className = 'chat-reply-quote';
     quote.textContent = `↪ ${item.reply_to.worker}: ${item.reply_to.message || '첨부 파일'}`;
+    quote.dataset.replyTargetId = item.reply_to.id;
+    quote.setAttribute('role', 'button');
+    quote.setAttribute('tabindex', '0');
+    quote.title = '눌러서 원본 메시지로 이동';
     line.appendChild(quote);
   }
   if (item.message) {
@@ -352,14 +367,14 @@ document.getElementById('chatCamera').addEventListener('change', event => {
 });
 
 chatMessages.addEventListener('click', event => {
+  const quote = event.target.closest('.chat-reply-quote');
+  if (quote) { jumpToChatMessage(Number(quote.dataset.replyTargetId)); return; }
   const preview = event.target.closest('.chat-image-preview');
   if (preview) {
     event.preventDefault();
-    document.getElementById('chatImageLarge').src = preview.dataset.previewUrl;
-    const download = document.getElementById('chatImageDownload');
-    download.href = preview.dataset.downloadUrl;
-    download.download = preview.dataset.filename || 'chat-photo';
-    document.getElementById('chatImageTitle').textContent = preview.dataset.filename || '사진 미리보기';
+    chatGalleryButtons = [...chatMessages.querySelectorAll('.chat-image-preview')];
+    chatGalleryIndex = chatGalleryButtons.indexOf(preview);
+    showChatGalleryImage(chatGalleryIndex);
     bootstrap.Modal.getOrCreateInstance(document.getElementById('chatImageModal')).show();
     return;
   }
@@ -400,6 +415,64 @@ chatMessages.addEventListener('click', event => {
     }).catch(error => showChatNotice(error.message, true));
   }
 });
+
+function showChatGalleryImage(index) {
+  if (!chatGalleryButtons.length) return;
+  chatGalleryIndex = (index + chatGalleryButtons.length) % chatGalleryButtons.length;
+  const button = chatGalleryButtons[chatGalleryIndex];
+  document.getElementById('chatImageLarge').src = button.dataset.previewUrl;
+  const download = document.getElementById('chatImageDownload');
+  download.href = button.dataset.downloadUrl;
+  download.download = button.dataset.filename || 'chat-photo';
+  document.getElementById('chatImageTitle').textContent = button.dataset.filename || '사진 미리보기';
+  document.getElementById('chatImageCount').textContent = `${chatGalleryIndex + 1} / ${chatGalleryButtons.length}`;
+}
+document.getElementById('chatImagePrevious').addEventListener('click', () => showChatGalleryImage(chatGalleryIndex - 1));
+document.getElementById('chatImageNext').addEventListener('click', () => showChatGalleryImage(chatGalleryIndex + 1));
+const largeChatImage = document.getElementById('chatImageLarge');
+largeChatImage.addEventListener('touchstart', event => {
+  chatGalleryTouchStartX = event.changedTouches[0]?.clientX ?? null;
+}, { passive: true });
+largeChatImage.addEventListener('touchend', event => {
+  if (chatGalleryTouchStartX === null) return;
+  const delta = event.changedTouches[0].clientX - chatGalleryTouchStartX;
+  if (Math.abs(delta) > 45) showChatGalleryImage(chatGalleryIndex + (delta < 0 ? 1 : -1));
+  chatGalleryTouchStartX = null;
+}, { passive: true });
+document.getElementById('chatImageModal').addEventListener('keydown', event => {
+  if (event.key === 'ArrowRight') showChatGalleryImage(chatGalleryIndex + 1);
+  if (event.key === 'ArrowLeft') showChatGalleryImage(chatGalleryIndex - 1);
+});
+
+async function jumpToChatMessage(messageId) {
+  let line = [...chatMessages.querySelectorAll('.chat-line')].find(item => Number(item.dataset.messageId) === messageId);
+  if (!line) {
+    try {
+      chatSearchActive = true;
+      document.getElementById('chatSearchStatus').textContent = '원본 메시지 주변 대화를 불러오는 중...';
+      const response = await fetch(`/api/chat/messages/${messageId}/context?worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || '원본 메시지를 찾지 못했습니다.');
+      chatMessages.replaceChildren(); lastRenderedChatDate = ''; chatLastId = 0;
+      for (const item of data.messages || []) {
+        appendChatItem(item);
+        chatLastId = Math.max(chatLastId, item.id);
+      }
+      document.getElementById('chatSearchStatus').textContent = '원본 주변 대화입니다. 최신 목록은 “전체 대화”를 누르세요.';
+      line = [...chatMessages.querySelectorAll('.chat-line')].find(item => Number(item.dataset.messageId) === messageId);
+    } catch (error) {
+      document.getElementById('chatSearchStatus').textContent = error.message;
+      return;
+    }
+  }
+  if (!line) return;
+  const box = chatMessages.getBoundingClientRect();
+  const target = line.getBoundingClientRect();
+  chatMessages.scrollBy({ top: target.top - box.top - (box.height - target.height) / 2, behavior: 'smooth' });
+  line.classList.add('chat-message-highlight');
+  setTimeout(() => line.classList.remove('chat-message-highlight'), 1800);
+  updateFloatingChatDate();
+}
 
 document.getElementById('chatReplyCancel').addEventListener('click', () => {
   chatReplyTarget = null;

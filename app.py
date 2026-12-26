@@ -393,6 +393,34 @@ def api_chat_delete_message(message_id):
     return jsonify({"success": True, "message": "메시지를 삭제했습니다."})
 
 
+@app.route("/api/chat/messages/<int:message_id>/context")
+def api_chat_message_context(message_id):
+    conn = database.get_connection()
+    try:
+        target = conn.execute(
+            "SELECT id FROM chat_messages WHERE id = ?", (message_id,)
+        ).fetchone()
+        if not target:
+            return jsonify({"success": False, "message": "원본 메시지를 찾을 수 없습니다."}), 404
+        before = conn.execute(
+            "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages "
+            "WHERE id < ? ORDER BY id DESC LIMIT 40", (message_id,)
+        ).fetchall()[::-1]
+        current = conn.execute(
+            "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages WHERE id = ?",
+            (message_id,),
+        ).fetchone()
+        after = conn.execute(
+            "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages "
+            "WHERE id > ? ORDER BY id LIMIT 40", (message_id,)
+        ).fetchall()
+        viewer = str(request.args.get("worker", ""))[:60]
+        return jsonify({"success": True, "target_id": message_id,
+                        "messages": _chat_messages_by_ids(conn, [*before, current, *after], viewer)})
+    finally:
+        conn.close()
+
+
 @app.route("/api/chat/messages/<int:message_id>/reaction", methods=["POST"])
 def api_chat_react_message(message_id):
     payload = request.get_json(silent=True) or {}
