@@ -21,6 +21,18 @@
         <p class="text-muted mb-0">재고조회·출고대기·현재상태업로드 자료와 업무 채팅·가져온 카카오톡 대화를 함께 검색합니다. 예: “그룹번호 408623은 어떻게 처리했어?”, “누가 김지연 건을 맡기로 했어?” 현재는 조회 전용입니다.</p>
     </div>
 
+    <div class="card p-3 p-md-4 mb-3">
+        <h2 class="h5 fw-bold mb-1"><i class="bi bi-journal-text text-primary me-2"></i>업무 대화 요약</h2>
+        <p class="small text-muted">선택한 기간의 업무 채팅과 가져온 카카오톡 대화를 참여자, 주요 이슈, 진행 흐름, 후속 확인 사항으로 정리합니다. 날짜를 비우면 전체 기간을 대상으로 합니다.</p>
+        <form id="assistantSummaryForm" class="d-flex flex-wrap align-items-end gap-2">
+            <label class="small">시작일<input id="assistantSummaryFrom" class="form-control form-control-sm" type="date"></label>
+            <label class="small">종료일<input id="assistantSummaryTo" class="form-control form-control-sm" type="date"></label>
+            <button id="assistantSummarySend" class="btn btn-outline-primary btn-sm fw-bold" type="submit"><i class="bi bi-stars me-1"></i>대화 요약 만들기</button>
+        </form>
+        <div id="assistantSummaryStatus" class="small text-muted mt-2"></div>
+        <div id="assistantSummaryResult" class="small mt-2" style="white-space:pre-wrap"></div>
+    </div>
+
     <div class="card p-3 p-md-4">
         <div id="assistantMessages" class="d-flex flex-column gap-2 mb-3" aria-live="polite">
             <div class="assistant-message assistant-bot">안녕하세요. 재고·출고·배송 상태와 업무 대화를 함께 찾아볼 수 있습니다. 예: “접수번호 1159446은 어디 있어?”, “그룹번호 408623은 어떻게 처리했어?”, “현재상태별로 몇 건이야?”</div>
@@ -41,6 +53,10 @@ const assistantQuestion = document.getElementById('assistantQuestion');
 const assistantMessages = document.getElementById('assistantMessages');
 const assistantStatus = document.getElementById('assistantStatus');
 const assistantSend = document.getElementById('assistantSend');
+const assistantSummaryForm = document.getElementById('assistantSummaryForm');
+const assistantSummarySend = document.getElementById('assistantSummarySend');
+const assistantSummaryStatus = document.getElementById('assistantSummaryStatus');
+const assistantSummaryResult = document.getElementById('assistantSummaryResult');
 const assistantHistoryKey = 'kaeruWarehouseAssistantHistoryV1';
 
 function saveAssistantHistory() {
@@ -81,6 +97,32 @@ function addAssistantMessage(text, kind, persist = true) {
 }
 
 loadAssistantHistory();
+
+assistantSummaryForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (assistantSummarySend.disabled) return;
+    assistantSummarySend.disabled = true;
+    assistantSummaryStatus.textContent = '대화 기록을 읽고 요약하고 있습니다...';
+    assistantSummaryResult.textContent = '';
+    try {
+        const response = await fetch('/api/assistant/chat-summary', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                from_date: document.getElementById('assistantSummaryFrom').value,
+                to_date: document.getElementById('assistantSummaryTo').value
+            })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || '대화 요약을 만들지 못했습니다.');
+        assistantSummaryResult.textContent = data.summary;
+        assistantSummaryStatus.textContent = `기간 내 대화 ${data.message_count}건을 확인했습니다.`;
+        if (data.message_count) addAssistantMessage(`업무 대화 요약\n\n${data.summary}`, 'assistant');
+    } catch (error) {
+        assistantSummaryStatus.textContent = error.message;
+    } finally {
+        assistantSummarySend.disabled = false;
+    }
+});
 
 assistantForm.addEventListener('submit', async event => {
     event.preventDefault();

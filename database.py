@@ -240,9 +240,13 @@ def init_db():
                 worker TEXT NOT NULL,
                 message TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
-                source TEXT NOT NULL DEFAULT 'chat'
+                source TEXT NOT NULL DEFAULT 'chat',
+                reply_to_id INTEGER
             )
         """)
+        chat_message_columns = {row["name"] for row in conn.execute("PRAGMA table_info(chat_messages)").fetchall()}
+        if "reply_to_id" not in chat_message_columns:
+            conn.execute("ALTER TABLE chat_messages ADD COLUMN reply_to_id INTEGER")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_id ON chat_messages(id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_created ON chat_messages(created_at)")
         conn.execute("""
@@ -259,6 +263,16 @@ def init_db():
                 stored_name TEXT NOT NULL UNIQUE,
                 content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
                 size_bytes INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_reactions (
+                message_id INTEGER NOT NULL,
+                worker TEXT NOT NULL,
+                reaction TEXT NOT NULL DEFAULT 'OK',
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (message_id, worker, reaction),
                 FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
             )
         """)
