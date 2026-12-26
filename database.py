@@ -195,9 +195,13 @@ def init_db():
         conn.execute("""
             CREATE TABLE IF NOT EXISTS outbound_ready (
                 group_number TEXT PRIMARY KEY,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT '보관'
             )
         """)
+        outbound_columns = {row[1] for row in conn.execute("PRAGMA table_info(outbound_ready)").fetchall()}
+        if "status" not in outbound_columns:
+            conn.execute("ALTER TABLE outbound_ready ADD COLUMN status TEXT NOT NULL DEFAULT '보관'")
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS outbound_shipments (

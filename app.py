@@ -1132,13 +1132,9 @@ def api_outbound_ready():
     try:
         if request.method == "GET":
             rows = conn.execute(
-                "SELECT group_number, updated_at FROM outbound_ready ORDER BY updated_at DESC, group_number"
+                "SELECT group_number, updated_at, status FROM outbound_ready ORDER BY updated_at DESC, group_number"
             ).fetchall()
-            shipped = conn.execute(
-                "SELECT group_number, shipped_at, item_count FROM outbound_shipments ORDER BY shipped_at DESC, group_number"
-            ).fetchall()
-            return jsonify({"items": [dict(row) for row in rows], "count": len(rows),
-                            "shipped": [dict(row) for row in shipped]})
+            return jsonify({"items": [dict(row) for row in rows], "count": len(rows)})
 
         data = request.get_json(silent=True) or {}
         group_number = str(data.get("group_number", "")).strip()
@@ -1146,7 +1142,7 @@ def api_outbound_ready():
             return jsonify({"error": "그룹번호는 영문, 숫자, 하이픈만 입력할 수 있습니다."}), 400
         updated_at = database.local_now_str()
         conn.execute(
-            "INSERT INTO outbound_ready (group_number, updated_at) VALUES (?, ?) "
+            "INSERT INTO outbound_ready (group_number, updated_at, status) VALUES (?, ?, '보관') "
             "ON CONFLICT(group_number) DO UPDATE SET updated_at = excluded.updated_at",
             (group_number, updated_at),
         )
@@ -1223,7 +1219,9 @@ def ship_outbound_ready_groups():
                                  "ON CONFLICT(group_number) DO UPDATE SET shipped_at = excluded.shipped_at, item_count = outbound_shipments.item_count + excluded.item_count",
                                  (group, now_str, shipped_count))
                 if numbers and not missing_count and not other_count:
-                    conn.execute("DELETE FROM outbound_ready WHERE group_number = ?", (group,))
+                    conn.execute("INSERT INTO outbound_ready (group_number, updated_at, status) VALUES (?, ?, '출고완료') "
+                                 "ON CONFLICT(group_number) DO UPDATE SET status = '출고완료', updated_at = excluded.updated_at",
+                                 (group, now_str))
                 group_results.append({"group_number": group, "matched": len(numbers),
                                       "shipped": shipped_count, "already_shipped": already_count,
                                       "not_in_inventory": missing_count, "other_status": other_count})
@@ -1238,17 +1236,18 @@ def ship_outbound_ready_groups():
 def download_outbound_ready():
     conn = database.get_connection()
     rows = conn.execute(
-        "SELECT group_number, updated_at FROM outbound_ready ORDER BY updated_at DESC, group_number"
+        "SELECT group_number, updated_at, status FROM outbound_ready ORDER BY updated_at DESC, group_number"
     ).fetchall()
     conn.close()
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "출고대기"
-    sheet.append(["그룹번호", "처리일시(한국)"])
+    sheet.append(["그룹번호", "처리일시(한국)", "상태"])
     for row in rows:
-        sheet.append([row["group_number"], row["updated_at"]])
+        sheet.append([row["group_number"], row["updated_at"], row["status"]])
     sheet.column_dimensions["A"].width = 22
     sheet.column_dimensions["B"].width = 24
+    sheet.column_dimensions["C"].width = 16
     output = io.BytesIO()
     workbook.save(output)
     output.seek(0)
@@ -1284,7 +1283,7 @@ def upload_outbound_ready():
     conn = database.get_connection()
     try:
         conn.executemany(
-            "INSERT INTO outbound_ready (group_number, updated_at) VALUES (?, ?) "
+            "INSERT INTO outbound_ready (group_number, updated_at, status) VALUES (?, ?, '보관') "
             "ON CONFLICT(group_number) DO UPDATE SET updated_at = excluded.updated_at",
             [(group, updated_at) for group in groups],
         )

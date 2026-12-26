@@ -33,17 +33,8 @@
 <div class="card overflow-hidden">
   <div class="table-responsive">
     <table class="table table-striped table-hover align-middle mb-0">
-      <thead class="table-dark"><tr><th>그룹번호</th><th>처리일시 (한국시간)</th></tr></thead>
-      <tbody id="outboundRows"><tr><td colspan="2" class="text-center text-muted py-4">불러오는 중...</td></tr></tbody>
-    </table>
-  </div>
-</div>
-<div class="card overflow-hidden mt-3">
-  <div class="card-header fw-bold text-success"><i class="bi bi-check2-circle me-1"></i>출고완료 그룹</div>
-  <div class="table-responsive">
-    <table class="table table-striped table-hover align-middle mb-0">
-      <thead class="table-success"><tr><th>그룹번호</th><th>출고일시 (한국시간)</th><th>출고 상품 수</th></tr></thead>
-      <tbody id="shippedRows"><tr><td colspan="3" class="text-center text-muted py-3">불러오는 중...</td></tr></tbody>
+      <thead class="table-dark"><tr><th>그룹번호</th><th>처리일시 (한국시간)</th><th>상태</th></tr></thead>
+      <tbody id="outboundRows"><tr><td colspan="3" class="text-center text-muted py-4">불러오는 중...</td></tr></tbody>
     </table>
   </div>
 </div>
@@ -57,21 +48,8 @@ async function loadOutboundReady() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || '목록 조회 실패');
     document.getElementById('outboundCount').textContent = `${data.count}건`;
-    const shippedBody = document.getElementById('shippedRows');
-    const shippedItems = data.shipped || [];
-    if (!shippedItems.length) shippedBody.innerHTML = '<tr><td colspan="3" class="text-center text-muted py-3">출고완료 그룹이 없습니다.</td></tr>';
-    else shippedBody.replaceChildren(...shippedItems.map(item => {
-      const row = document.createElement('tr');
-      [item.group_number, item.shipped_at, `${item.item_count}건`].forEach((value, index) => {
-        const cell = document.createElement('td');
-        cell.textContent = value;
-        if (index === 0) cell.className = 'fw-bold';
-        row.appendChild(cell);
-      });
-      return row;
-    }));
     if (!data.items.length) {
-      body.innerHTML = '<tr><td colspan="2" class="text-center text-muted py-4">출고대기 그룹번호가 없습니다.</td></tr>';
+      body.innerHTML = '<tr><td colspan="3" class="text-center text-muted py-4">출고대기 그룹번호가 없습니다.</td></tr>';
       return;
     }
     body.replaceChildren(...data.items.map(item => {
@@ -81,11 +59,16 @@ async function loadOutboundReady() {
       groupCell.textContent = item.group_number;
       const dateCell = document.createElement('td');
       dateCell.textContent = item.updated_at;
-      row.append(groupCell, dateCell);
+      const statusCell = document.createElement('td');
+      const badge = document.createElement('span');
+      badge.className = `badge ${item.status === '출고완료' ? 'text-bg-success' : 'text-bg-secondary'}`;
+      badge.textContent = item.status || '보관';
+      statusCell.appendChild(badge);
+      row.append(groupCell, dateCell, statusCell);
       return row;
     }));
   } catch (error) {
-    body.innerHTML = `<tr><td colspan="2" class="text-center text-danger py-4">${error.message}</td></tr>`;
+    body.innerHTML = `<tr><td colspan="3" class="text-center text-danger py-4">${error.message}</td></tr>`;
   }
 }
 async function submitOutboundGroups() {
