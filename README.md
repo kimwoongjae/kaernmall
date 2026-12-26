@@ -44,6 +44,7 @@ python server_launcher.py
 - PC 서버의 SQLite 데이터는 `%LOCALAPPDATA%\KaeruMallWarehouse\data\warehouse.db`에 저장됩니다. 첫 실행 때 프로젝트 폴더의 기존 `warehouse.db`가 있으면 복사합니다. Render와 PC의 데이터베이스는 별개이며 서로 자동 동기화되지 않습니다.
 - 이 방식은 Render 무료 인스턴스 시간 대신 PC의 전원·인터넷을 사용합니다. Cloudflare Quick Tunnel은 테스트용 임시 주소라 상시 가동이 보장되지는 않습니다.
 - AI 도우미는 Cloudflare Workers AI를 사용합니다. 메인 컴퓨터에서는 `%LOCALAPPDATA%\KaeruMallWarehouse\data\cloudflare_ai.txt` 파일에 `CF_ACCOUNT_ID=계정ID`와 `CF_API_TOKEN=토큰`을 각각 한 줄씩 저장한 뒤 서버를 다시 실행하세요. 이 파일은 GitHub에 올라가지 않습니다. Render 배포를 쓸 때는 Render 서비스의 Environment에 같은 이름으로 등록하세요.
+- AI 기본 프롬프트는 메인 컴퓨터의 `%LOCALAPPDATA%\KaeruMallWarehouse\data\ai_system_prompt.txt`에서 편집할 수 있습니다. 서버 시작 시 저장소의 기본 파일을 한 번 복사하며 기존 파일은 덮어쓰지 않습니다. 저장 후 다음 AI 요청부터 적용됩니다. DB 직접 조회 응답에는 프롬프트가 적용되지 않습니다.
 
 ### Render 데이터 보존
 - Render Free 웹 서비스의 파일 시스템은 임시 저장소라 재시작, 스핀다운 후 재기동, 재배포 때 SQLite 데이터가 사라집니다. 장소와 재고를 계속 보존하려면 유료 웹 서비스에 영구 디스크를 연결하고 `WAREHOUSE_DB_PATH=/var/data/warehouse.db` 환경 변수를 설정하세요.

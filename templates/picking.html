@@ -18,7 +18,7 @@
             <span class="badge text-bg-primary fs-6" id="pickingCount">0개 그룹</span>
         </div>
     </div>
-    <p class="text-muted mb-3">전표 오른쪽의 그룹 바코드를 스캔하면 현재상태업로드에서 고유번호를 찾고, 재고조회에서 접수번호와 보관자리를 연결합니다. 목록은 작업자별로 따로 저장됩니다. 여러 기기에서 구분하려면 오른쪽 위 작업자 이름을 각각 다르게 설정하세요.</p>
+    <p class="text-muted mb-3">그룹 바코드를 스캔하면 해당 그룹을 목록에 추가합니다. 상품 QR을 스캔하면 현재 피킹 목록에 있는 상품인지 확인하고 색으로 표시합니다. 목록은 작업자별로 따로 저장됩니다.</p>
     <div class="d-flex flex-wrap gap-2 mb-3">
         <button class="btn btn-primary fw-bold" id="pickingCameraButton" type="button" onclick="togglePickingCamera()"><i class="bi bi-camera-video me-1"></i>바코드 카메라 시작</button>
         <button class="btn btn-outline-secondary" type="button" onclick="clearPickingList()"><i class="bi bi-trash me-1"></i>목록 비우기</button>
@@ -71,6 +71,7 @@ let pickingGroups = new Set();
 let loadedPickingWorker = '';
 let pickingRenderSignature = '';
 let pickingRenderVersion = 0;
+let pickingScannedItems = new Set();
 
 async function togglePickingCamera() {
     if (pickingScanner) { await stopPickingCamera(); return; }
@@ -80,7 +81,7 @@ async function togglePickingCamera() {
     }
     const reader = document.getElementById('pickingReader');
     reader.style.display = 'block';
-    const formats = [Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39,
+    const formats = [Html5QrcodeSupportedFormats.QR_CODE, Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39,
         Html5QrcodeSupportedFormats.CODE_93, Html5QrcodeSupportedFormats.EAN_13,
         Html5QrcodeSupportedFormats.EAN_8, Html5QrcodeSupportedFormats.ITF,
         Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E];
@@ -89,13 +90,16 @@ async function togglePickingCamera() {
         await startWarehouseScanner(pickingScanner, {
             fps: 10,
             videoConstraints: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        }, value => {
+        }, (value, decoded) => {
             if (pickingBusy) return;
             pickingBusy = true;
-            addPickingGroup(value).finally(() => setTimeout(() => { pickingBusy = false; }, 900));
+            const format = decoded?.result?.format?.format;
+            const isQr = format === Html5QrcodeSupportedFormats.QR_CODE;
+            const action = isQr ? checkPickingProductQr(value) : addPickingGroup(value);
+            Promise.resolve(action).finally(() => setTimeout(() => { pickingBusy = false; }, 900));
         }, () => {});
         document.getElementById('pickingCameraButton').innerHTML = '<i class="bi bi-stop-circle me-1"></i>카메라 정지';
-        setPickingMessage('그룹 바코드를 비춰주세요.');
+        setPickingMessage('그룹 바코드 또는 상품 QR을 비춰주세요.');
     } catch (error) {
         pickingScanner = null;
         reader.style.display = 'none';
@@ -141,6 +145,34 @@ async function addPickingGroup(rawValue) {
     document.getElementById('manualGroupNumber').value = '';
 }
 
+function checkPickingProductQr(rawValue) {
+    // QR labels contain one or more unique item numbers, sometimes followed by a name.
+    const text = String(rawValue || '').trim();
+    const numbers = [...new Set(text.split(/\r?\n/)
+        .filter(line => !/\b20\d{2}[./-]\d{1,2}[./-]\d{1,2}\b/.test(line))
+        .flatMap(line => line.match(/(?<!\d)\d{4,10}(?!\d)/g) || []))];
+    if (!numbers.length) {
+        setPickingMessage('상품 QR에서 고유번호를 찾지 못했습니다.', true);
+        return;
+    }
+    const listNumbers = new Set();
+    document.querySelectorAll('#pickingRows tr').forEach(row => {
+        const cell = row.querySelector('td:nth-child(3)');
+        if (cell) listNumbers.add(cell.textContent.trim());
+    });
+    const matched = numbers.filter(number => listNumbers.has(number));
+    const missing = numbers.filter(number => !listNumbers.has(number));
+    matched.forEach(number => pickingScannedItems.add(number));
+    renderPickingGroups();
+    if (matched.length && !missing.length) {
+        setPickingMessage(`목록에 있는 상품입니다: ${matched.join(', ')}`);
+    } else if (matched.length) {
+        setPickingMessage(`목록 일치 ${matched.join(', ')} / 목록에 없음 ${missing.join(', ')}`, true);
+    } else {
+        setPickingMessage(`피킹 목록에 없는 상품입니다: ${numbers.join(', ')}`, true);
+    }
+}
+
 async function renderPickingGroups() {
     const version = ++pickingRenderVersion;
     const tbody = document.getElementById('pickingRows');
@@ -177,7 +209,7 @@ async function renderPickingGroups() {
         return String(a.item_number || a.group_number || '').localeCompare(String(b.item_number || b.group_number || ''), 'ko', { numeric: true, sensitivity: 'base' });
     });
     if (version !== pickingRenderVersion) return;
-    const signature = JSON.stringify([getWorkerName(), displayRows]);
+    const signature = JSON.stringify([getWorkerName(), displayRows, [...pickingScannedItems].sort()]);
     if (signature === pickingRenderSignature) return;
     pickingRenderSignature = signature;
     tbody.replaceChildren();
@@ -186,7 +218,8 @@ async function renderPickingGroups() {
         if (item.error) {
             tr.innerHTML = `<td class="fw-bold">${escapePicking(item.group_number)}</td><td colspan="5" class="text-danger">${escapePicking(item.error)}</td>`;
         } else {
-            if (item.picked) tr.classList.add('table-primary');
+            if (pickingScannedItems.has(String(item.item_number))) tr.classList.add('table-success');
+            else if (item.picked) tr.classList.add('table-primary');
             const groupAttr = escapePicking(item.group_number);
             const itemAttr = escapePicking(item.item_number);
             tr.innerHTML = `<td class="fw-bold">${groupAttr}</td><td>${escapePicking(item.customer_name || '-')}</td><td class="font-monospace fw-bold">${itemAttr}</td><td><span class="badge text-bg-success fs-6">${escapePicking(formatPickLocation(item.location_code))}</span></td><td>${escapePicking(item.stock_status)}</td><td class="text-end"><button class="btn btn-sm ${item.picked ? 'btn-primary' : 'btn-outline-primary'} fw-bold" type="button" onclick="setPickingChecked('${groupAttr}','${itemAttr}',${!item.picked})">${item.picked ? '✓ 피킹 완료' : '확인'}</button></td>`;
@@ -197,6 +230,7 @@ async function renderPickingGroups() {
 
 async function loadPickingGroups() {
     const worker = getWorkerName();
+    if (worker !== loadedPickingWorker) pickingScannedItems.clear();
     loadedPickingWorker = worker;
     document.getElementById('pickingWorker').textContent = worker;
     const response = await fetch(`/api/picking/groups?worker=${encodeURIComponent(worker)}`);
@@ -247,6 +281,7 @@ async function clearPickingList() {
         return;
     }
     pickingGroups.clear();
+    pickingScannedItems.clear();
     renderPickingGroups();
     setPickingMessage(`${worker} 작업자 목록을 비웠습니다.`);
 }

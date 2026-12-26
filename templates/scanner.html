@@ -222,6 +222,7 @@
 <script>
     let html5QrCode = null;
     let isCameraRunning = false;
+    let cameraTransitioning = false;
     let currentLocation = '';
     let currentLocationName = '';
     let currentWorker = localStorage.getItem('km_worker') || '작업자1';
@@ -429,6 +430,7 @@
 
     // 카메라 시작/정지 토글
     function toggleCamera() {
+        if (cameraTransitioning) return;
         if (isCameraRunning) {
             stopCamera();
         } else {
@@ -443,6 +445,8 @@
         }
 
         const readerEl = document.getElementById('reader');
+        cameraTransitioning = true;
+        document.getElementById('btnToggleCamera').disabled = true;
         readerEl.style.display = 'block';
 
         html5QrCode = new Html5Qrcode("reader", {
@@ -467,8 +471,13 @@
                 document.getElementById('btnToggleCamera').className = 'btn btn-danger fw-bold px-3 py-1';
             })
             .catch(err => {
+                html5QrCode = null;
+                restoreCameraReader();
                 alert("카메라를 시작할 수 없습니다: " + err + "\nHTTPS 주소로 접속했는지, 브라우저 설정에서 카메라 권한을 허용했는지 확인해주세요.");
-                readerEl.style.display = 'none';
+            })
+            .finally(() => {
+                cameraTransitioning = false;
+                document.getElementById('btnToggleCamera').disabled = false;
             });
     }
 
@@ -478,19 +487,36 @@
         }
     });
 
-    function stopCamera() {
-        if (html5QrCode) {
-            const scanner = html5QrCode;
-            html5QrCode = null;
-            scanner.stop().then(() => {
-                scanner.clear();
-                isCameraRunning = false;
-                restoreCameraReader();
-                document.getElementById('btnToggleCamera').innerHTML = '<i class="bi bi-play-circle-fill me-1"></i> 카메라 시작';
-                document.getElementById('btnToggleCamera').className = 'btn btn-primary fw-bold px-3 py-1';
-            }).catch(() => { isCameraRunning = false; restoreCameraReader(); });
-        } else {
+    function restoreCameraReader() {
+        const reader = document.getElementById('reader');
+        reader.querySelectorAll('video').forEach(video => {
+            if (video.srcObject) video.srcObject.getTracks().forEach(track => track.stop());
+            video.srcObject = null;
+        });
+        reader.replaceChildren();
+        reader.style.display = 'none';
+    }
+
+    async function stopCamera() {
+        cameraTransitioning = true;
+        const button = document.getElementById('btnToggleCamera');
+        button.disabled = true;
+        const scanner = html5QrCode;
+        html5QrCode = null;
+        try {
+            if (scanner) await scanner.stop();
+        } catch (error) {
+            console.warn('카메라 종료 중 오류:', error);
+        } finally {
+            if (scanner) {
+                try { await scanner.clear(); } catch (_) { /* Reader is cleaned below. */ }
+            }
             restoreCameraReader();
+            isCameraRunning = false;
+            button.innerHTML = '<i class="bi bi-play-circle-fill me-1"></i> 카메라 시작';
+            button.className = 'btn btn-primary fw-bold px-3 py-1';
+            button.disabled = false;
+            cameraTransitioning = false;
         }
     }
 
