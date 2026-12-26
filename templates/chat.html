@@ -4,6 +4,7 @@
 <style>
   .chat-shell { max-width: 1100px; margin: 0 auto; }
   #chatMessages { height: min(62vh, 720px); min-height: 340px; overflow-y: auto; background: #f8f9fa; }
+  .chat-shell.chat-tools-closed #chatMessages { height:min(70vh, 820px); }
   .chat-line { display:flex; position:relative; flex-direction:column; max-width:min(84%, 760px); }
   .chat-line.mine { align-self:flex-end; align-items:flex-end; }
   .chat-line.other { align-self:flex-start; }
@@ -37,11 +38,11 @@
   #chatImageCount { padding:.35rem .7rem; border-radius:999px; background:rgba(20,20,24,.48); text-shadow:0 1px 4px #000; }
   #chatDateFloat { position:absolute; z-index:3; top:.55rem; left:50%; transform:translateX(-50%); pointer-events:none; opacity:.94; }
   #chatText { min-height:54px; max-height:140px; }
-  @media(max-width:575.98px){ .chat-line { max-width:94%; } #chatMessages { min-height:45vh; height:55vh; } }
+  @media(max-width:575.98px){ .chat-line { max-width:94%; } #chatMessages { min-height:45vh; height:55vh; } .chat-shell.chat-tools-closed #chatMessages { height:62vh; } }
 </style>
 {% endblock %}
 {% block content %}
-<div class="chat-shell">
+<div id="chatShell" class="chat-shell chat-tools-closed">
   <div class="card p-3 p-md-4 mb-3">
     <div class="d-flex flex-wrap align-items-center gap-2">
       <h1 class="h4 fw-bold mb-0"><i class="bi bi-chat-dots-fill text-primary me-2"></i>업무 채팅</h1>
@@ -49,27 +50,29 @@
       <label class="small text-muted ms-auto d-flex align-items-center gap-2">작업자
         <select id="chatWorkerSelect" class="form-select form-select-sm" style="width:auto;min-width:130px" aria-label="공용 작업자 선택"></select>
       </label>
+      <button id="chatToolsToggle" class="btn btn-outline-secondary btn-sm" type="button" aria-expanded="false" aria-controls="chatToolsPanel"><i class="bi bi-chevron-down me-1"></i>도구 펼치기</button>
     </div>
+    <div id="chatToolsPanel" class="d-none">
     <div class="d-flex flex-wrap gap-2 mt-3">
       <label class="btn btn-outline-secondary btn-sm mb-0" for="kakaoImportFile"><i class="bi bi-clock-history me-1"></i>카카오톡 대화 가져오기</label>
       <input id="kakaoImportFile" type="file" class="d-none" accept=".txt,text/plain">
       <span class="small text-muted align-self-center">작업자 이름은 서버 공용 목록입니다. 다른 기기에서도 같은 이름을 선택하면 같은 작업자로 연결됩니다. 로그인 인증은 아닙니다. 업로드 파일은 서버의 C:\KaeruChatFiles에 저장됩니다.</span>
     </div>
+    <div class="mt-3 pt-3 border-top">
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <form id="chatSearchForm" class="d-flex gap-2 flex-grow-1">
+          <input id="chatSearchInput" class="form-control form-control-sm" maxlength="100" placeholder="대화·작업자·파일 검색" aria-label="대화 검색">
+          <button class="btn btn-outline-secondary btn-sm" type="submit"><i class="bi bi-search me-1"></i>검색</button>
+          <button id="chatSearchClear" class="btn btn-outline-secondary btn-sm" type="button">전체 대화</button>
+        </form>
+        <span id="chatSearchStatus" class="small text-muted"></span>
+      </div>
+    </div>
+    </div>
     <div id="chatNotice" class="small mt-2"></div>
   </div>
 
   <div class="card p-2 p-md-3 mb-3">
-    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-      <form id="chatSearchForm" class="d-flex gap-2 flex-grow-1">
-        <input id="chatSearchInput" class="form-control form-control-sm" maxlength="100" placeholder="대화·작업자·파일 검색" aria-label="대화 검색">
-        <button class="btn btn-outline-secondary btn-sm" type="submit"><i class="bi bi-search me-1"></i>검색</button>
-        <button id="chatSearchClear" class="btn btn-outline-secondary btn-sm" type="button">전체 대화</button>
-      </form>
-      <span id="chatSearchStatus" class="small text-muted"></span>
-    </div>
-    <div class="text-center mb-2">
-      <button id="chatLoadOlder" class="btn btn-sm btn-outline-secondary d-none" type="button">이전 대화 불러오기</button>
-    </div>
     <div class="position-relative">
       <span id="chatDateFloat" class="badge text-bg-secondary d-none"></span>
       <div id="chatMessages" class="rounded-3 p-2 p-md-3 d-flex flex-column gap-2" aria-live="polite">
@@ -125,6 +128,9 @@ const chatMessages = document.getElementById('chatMessages');
 const chatText = document.getElementById('chatText');
 const chatWorkerSelect = document.getElementById('chatWorkerSelect');
 const chatDateFloat = document.getElementById('chatDateFloat');
+const chatShell = document.getElementById('chatShell');
+const chatToolsPanel = document.getElementById('chatToolsPanel');
+const chatToolsToggle = document.getElementById('chatToolsToggle');
 let chatLastId = 0;
 let chatFirstLoad = true;
 let chatBusy = false;
@@ -139,6 +145,16 @@ let chatGalleryIndex = 0;
 let chatGalleryTouchStartX = null;
 let chatNotificationsEnabled = ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('km_chat_notifications') === '1');
 let chatAudioContext = null;
+
+function setChatToolsExpanded(expanded) {
+  chatToolsPanel.classList.toggle('d-none', !expanded);
+  chatShell.classList.toggle('chat-tools-closed', !expanded);
+  chatToolsToggle.setAttribute('aria-expanded', String(expanded));
+  chatToolsToggle.innerHTML = `<i class="bi bi-chevron-${expanded ? 'up' : 'down'} me-1"></i>도구 ${expanded ? '접기' : '펼치기'}`;
+  localStorage.setItem('km_chat_tools_expanded', expanded ? '1' : '0');
+}
+setChatToolsExpanded(localStorage.getItem('km_chat_tools_expanded') === '1');
+chatToolsToggle.addEventListener('click', () => setChatToolsExpanded(chatToolsPanel.classList.contains('d-none')));
 
 function chatDateParts(value) {
   const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
@@ -355,7 +371,6 @@ async function loadSharedChat(initial = false) {
         chatMessages.innerHTML = '<div class="text-center text-muted py-5">아직 대화가 없습니다. 첫 메시지를 남겨보세요.</div>';
         chatOlderReached = true;
       }
-      document.getElementById('chatLoadOlder').classList.toggle('d-none', chatOlderReached || chatSearchActive);
     }
     if (initial || nearBottom) chatMessages.scrollTop = chatMessages.scrollHeight;
     updateFloatingChatDate();
@@ -368,8 +383,6 @@ async function loadSharedChat(initial = false) {
 async function loadOlderChat() {
   if (chatOlderBusy || chatOlderReached || chatSearchActive || !chatOldestId) return;
   chatOlderBusy = true;
-  const button = document.getElementById('chatLoadOlder');
-  button.disabled = true; button.textContent = '이전 대화 불러오는 중...';
   const oldHeight = chatMessages.scrollHeight;
   const oldTop = chatMessages.scrollTop;
   try {
@@ -379,7 +392,6 @@ async function loadOlderChat() {
     const items = data.messages || [];
     if (!items.length) {
       chatOlderReached = true;
-      button.classList.add('d-none');
       return;
     }
     const currentFirstLine = chatMessages.querySelector('.chat-line');
@@ -394,15 +406,13 @@ async function loadOlderChat() {
     chatOldestId = items[0].id;
     chatOlderReached = items.length < 100;
     chatMessages.scrollTop = oldTop + (chatMessages.scrollHeight - oldHeight);
-    button.classList.toggle('d-none', chatOlderReached);
     updateFloatingChatDate();
   } catch (error) {
     showChatNotice(error.message, true);
   } finally {
-    chatOlderBusy = false; button.disabled = false; button.textContent = '이전 대화 불러오기';
+    chatOlderBusy = false;
   }
 }
-document.getElementById('chatLoadOlder').addEventListener('click', loadOlderChat);
 chatMessages.addEventListener('scroll', () => {
   updateFloatingChatDate();
   if (chatMessages.scrollTop < 70) loadOlderChat();
@@ -543,7 +553,6 @@ async function jumpToChatMessage(messageId) {
   if (!line) {
     try {
       chatSearchActive = true;
-      document.getElementById('chatLoadOlder').classList.add('d-none');
       document.getElementById('chatSearchStatus').textContent = '원본 메시지 주변 대화를 불러오는 중...';
       const response = await fetch(`/api/chat/messages/${messageId}/context?worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
       const data = await response.json();
@@ -582,7 +591,6 @@ document.getElementById('chatSearchForm').addEventListener('submit', async event
   const status = document.getElementById('chatSearchStatus');
   status.textContent = '검색 중...';
   chatSearchActive = true;
-  document.getElementById('chatLoadOlder').classList.add('d-none');
   try {
     const response = await fetch(`/api/chat/search?q=${encodeURIComponent(query)}&worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
     const data = await response.json();
