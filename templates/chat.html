@@ -39,6 +39,9 @@
   #chatDateFloat { position:absolute; z-index:3; top:.55rem; left:50%; transform:translateX(-50%); pointer-events:none; opacity:.94; }
   #chatJumpBottom { position:absolute; z-index:4; right:1rem; bottom:1rem; width:2.8rem; height:2.8rem; display:grid; place-items:center; border:1px solid rgba(0,0,0,.12); border-radius:50%; box-shadow:0 .2rem .65rem rgba(0,0,0,.22); }
   #chatText { min-height:54px; max-height:140px; }
+  .chat-attachment-panel { display:flex; align-items:center; gap:.45rem; }
+  .chat-composer { display:flex; flex:1 1 auto; min-width:0; align-items:end; gap:.5rem; }
+  #chatPlus { display:none; }
   @media(max-width:767.98px){
     body:has(#chatShell) { height:100dvh; overflow:hidden; padding-bottom:0; }
     body:has(#chatShell) .main-content { height:calc(100dvh - 56px - 60px - env(safe-area-inset-bottom, 0px)); padding-top:.4rem!important; padding-bottom:.35rem!important; overflow:hidden; }
@@ -50,11 +53,13 @@
     .chat-line { max-width:94%; min-width:0; }
     .chat-bubble { max-width:100%; word-break:normal; overflow-wrap:anywhere; }
     #chatMessages, .chat-shell.chat-tools-closed #chatMessages { flex:1 1 auto; min-height:0; height:auto; }
-    #chatForm { flex:0 0 auto; display:grid!important; grid-template-columns:42px 42px minmax(0,1fr) auto; grid-template-rows:auto auto; align-items:end; column-gap:.45rem!important; row-gap:.35rem!important; min-width:0; }
-    #chatForm > label[for="chatCamera"] { grid-column:1; grid-row:2; margin:0!important; }
-    #chatForm > label[for="chatFiles"] { grid-column:2; grid-row:2; margin:0!important; }
-    #chatText { grid-column:1 / -1; grid-row:1; width:100%; min-width:0; min-height:46px; max-height:22dvh; }
-    #chatSend { grid-column:4; grid-row:2; flex:0 0 auto; min-width:70px; white-space:nowrap; margin:0!important; }
+    #chatForm { flex:0 0 auto; display:flex!important; flex-direction:column; align-items:stretch!important; gap:.35rem!important; min-width:0; }
+    .chat-attachment-panel { display:none; align-self:flex-start; padding-left:.1rem; }
+    .chat-attachment-panel.is-open { display:flex; }
+    #chatPlus { display:grid; flex:0 0 40px; width:40px; height:46px; place-items:center; padding:0; }
+    .chat-composer { display:grid; grid-template-columns:40px minmax(0,1fr) auto; align-items:end; gap:.45rem; width:100%; }
+    #chatText { width:100%; min-width:0; min-height:46px; max-height:22dvh; padding-left:.65rem; padding-right:.65rem; }
+    #chatSend { flex:0 0 auto; min-width:66px; white-space:nowrap; margin:0!important; height:46px; padding-left:.65rem; padding-right:.65rem; }
     #chatSearchForm { display:grid!important; grid-template-columns:minmax(0,1fr) auto auto; width:100%; min-width:0; }
     #chatSearchInput { grid-column:1 / -1; min-width:0; width:100%; }
     #chatSearchForm button { white-space:nowrap; }
@@ -123,12 +128,17 @@
       <button id="chatReplyCancel" class="btn-close" type="button" aria-label="답장 취소"></button>
     </div>
     <form id="chatForm" class="d-flex gap-2 align-items-end mt-2" enctype="multipart/form-data">
-      <label class="btn btn-outline-primary mb-1" for="chatCamera" title="사진을 촬영하면 바로 업로드"><i class="bi bi-camera-fill fs-5"></i><span class="visually-hidden">사진 촬영 후 바로 업로드</span></label>
-      <input id="chatCamera" type="file" class="d-none" accept="image/*" capture="environment">
-      <label class="btn btn-outline-primary mb-1" for="chatFiles" title="사진 또는 파일 첨부"><i class="bi bi-paperclip fs-5"></i><span class="visually-hidden">파일 첨부</span></label>
-      <input id="chatFiles" name="files" type="file" class="d-none" multiple accept="image/*,.pdf,.txt,.csv,.xlsx,.docx,.zip">
-      <textarea id="chatText" class="form-control" maxlength="5000" placeholder="메시지를 입력하세요. Enter 전송, Shift+Enter 줄바꿈" aria-label="채팅 메시지"></textarea>
-      <button id="chatSend" class="btn btn-primary fw-bold mb-1" type="submit"><i class="bi bi-send-fill me-1"></i>전송</button>
+      <div id="chatAttachmentPanel" class="chat-attachment-panel">
+        <label class="btn btn-outline-primary mb-1" for="chatCamera" title="사진을 촬영하면 바로 업로드"><i class="bi bi-camera-fill fs-5"></i><span class="visually-hidden">사진 촬영 후 바로 업로드</span></label>
+        <input id="chatCamera" type="file" class="d-none" accept="image/*" capture="environment">
+        <label class="btn btn-outline-primary mb-1" for="chatFiles" title="사진 또는 파일 첨부"><i class="bi bi-paperclip fs-5"></i><span class="visually-hidden">파일 첨부</span></label>
+        <input id="chatFiles" name="files" type="file" class="d-none" multiple accept="image/*,.pdf,.txt,.csv,.xlsx,.docx,.zip">
+      </div>
+      <div class="chat-composer">
+        <button id="chatPlus" class="btn btn-outline-secondary rounded-pill" type="button" aria-label="사진과 파일 첨부 열기" aria-expanded="false" aria-controls="chatAttachmentPanel"><i class="bi bi-plus-lg fs-5"></i></button>
+        <textarea id="chatText" class="form-control" maxlength="5000" placeholder="메시지를 입력하세요" aria-label="채팅 메시지"></textarea>
+        <button id="chatSend" class="btn btn-primary fw-bold" type="submit"><i class="bi bi-send-fill me-1"></i>전송</button>
+      </div>
     </form>
     <div id="chatFileNames" class="small text-muted mt-1"></div>
   </div>
@@ -494,6 +504,9 @@ document.getElementById('chatForm').addEventListener('submit', async event => {
     document.getElementById('chatFiles').value = '';
     document.getElementById('chatCamera').value = '';
     document.getElementById('chatFileNames').textContent = '';
+    document.getElementById('chatAttachmentPanel').classList.remove('is-open');
+    document.getElementById('chatPlus').setAttribute('aria-expanded', 'false');
+    document.getElementById('chatPlus').innerHTML = '<i class="bi bi-plus-lg fs-5"></i>';
     showChatNotice('메시지를 전송했습니다.');
   } catch (error) { showChatNotice(`전송 실패: ${error.message}`, true); }
   finally {
@@ -503,7 +516,16 @@ document.getElementById('chatForm').addEventListener('submit', async event => {
   }
 });
 chatText.addEventListener('keydown', event => {
-  if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); document.getElementById('chatForm').requestSubmit(); }
+  if (event.key === 'Enter' && !event.shiftKey && !window.matchMedia('(max-width: 767.98px)').matches) {
+    event.preventDefault(); document.getElementById('chatForm').requestSubmit();
+  }
+});
+document.getElementById('chatPlus').addEventListener('click', () => {
+  const panel = document.getElementById('chatAttachmentPanel');
+  const expanded = !panel.classList.contains('is-open');
+  panel.classList.toggle('is-open', expanded);
+  document.getElementById('chatPlus').setAttribute('aria-expanded', String(expanded));
+  document.getElementById('chatPlus').innerHTML = `<i class="bi bi-${expanded ? 'x-lg' : 'plus-lg'} fs-5"></i>`;
 });
 function updateSelectedChatFiles() {
   const files = [...document.getElementById('chatFiles').files, ...document.getElementById('chatCamera').files];
