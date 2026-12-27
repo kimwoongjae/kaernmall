@@ -96,17 +96,19 @@
     <div class="mt-3">
       <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
         <strong class="small text-muted">채팅방</strong>
-        <button id="chatRoomCreate" class="btn btn-primary btn-sm" type="button"><i class="bi bi-plus-lg me-1"></i>방 추가</button>
         <div class="chat-room-current ms-auto">
           <strong id="chatCurrentRoomName" class="text-truncate">업무 채팅</strong>
-          <button id="chatRoomRename" class="btn btn-outline-secondary btn-sm" type="button" title="채팅방 이름 변경" aria-label="채팅방 이름 변경"><i class="bi bi-pencil-square"></i></button>
-          <button id="chatRoomDelete" class="btn btn-outline-danger btn-sm" type="button" title="현재 채팅방 삭제" aria-label="현재 채팅방 삭제"><i class="bi bi-trash"></i></button>
         </div>
       </div>
       <div id="chatRoomList" class="chat-room-list" role="tablist" aria-label="채팅방 목록"></div>
       <div class="small text-muted mt-1">작성자: <span id="chatCurrentWorker"></span></div>
     </div>
     <div id="chatToolsPanel" class="d-none">
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      <button id="chatRoomCreate" class="btn btn-primary btn-sm" type="button"><i class="bi bi-plus-lg me-1"></i>채팅방 추가</button>
+      <button id="chatRoomRename" class="btn btn-outline-secondary btn-sm" type="button" title="채팅방 이름 변경"><i class="bi bi-pencil-square me-1"></i>채팅방 이름 수정</button>
+      <button id="chatRoomDelete" class="btn btn-outline-danger btn-sm" type="button" title="현재 채팅방 삭제"><i class="bi bi-trash me-1"></i>채팅방 삭제</button>
+    </div>
     <div class="d-flex flex-wrap gap-2 mt-3">
       <label class="btn btn-outline-secondary btn-sm mb-0" for="kakaoImportFile"><i class="bi bi-clock-history me-1"></i>카카오톡 대화 가져오기</label>
       <input id="kakaoImportFile" type="file" class="d-none" accept=".txt,text/plain">
