@@ -12,7 +12,7 @@
   let current = null, peer = null, stream = null, audioContext = null;
   let processor = null, source = null, mute = null, samples = [], sampleCount = 0;
   let sequence = 0, chunkStart = 0, cursor = 0, iceQueue = [], uploadQueue = Promise.resolve();
-  let busy = false, polling = false, finishing = false, recording = false;
+  let busy = false, polling = false, finishing = false, recording = false, relayConfigured = false;
   async function loadRooms() {
     const response = await fetch('/api/chat/rooms', {cache: 'no-store'});
     const data = await response.json();
@@ -118,6 +118,10 @@
   async function connect() {
     if (peer || !current || !stream) return;
     const config = await api('/ice-servers');
+    relayConfigured = config.iceServers.some(server => {
+      const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+      return urls.some(url => String(url || '').startsWith('turn:') || String(url || '').startsWith('turns:'));
+    });
     peer = new RTCPeerConnection({iceServers: config.iceServers});
     stream.getTracks().forEach(track => peer.addTrack(track, stream));
     peer.ontrack = event => {
@@ -131,7 +135,9 @@
     peer.onconnectionstatechange = () => {
       if (!peer) return;
       if (peer.connectionState === 'connected') { startRecording(); say('통화 중 · 양쪽 음성이 녹취됩니다.'); }
-      if (peer.connectionState === 'failed') say('연결에 실패했습니다. 네트워크 또는 TURN 설정을 확인해주세요.');
+      if (peer.connectionState === 'failed') say(relayConfigured
+        ? '통화 연결이 실패했습니다. 두 기기 모두 인터넷 연결을 확인한 뒤 다시 걸어주세요.'
+        : '통화 연결이 실패했습니다. 현재 TURN 중계 서버가 없습니다. 서로 다른 Wi-Fi·모바일망에서는 TURN 서버 설정이 필요합니다.');
     };
     if (current.caller === client) {
       await peer.setLocalDescription(await peer.createOffer());
@@ -201,12 +207,14 @@
       await microphone();
       const result = await api('', {client_id: client, target: user.client_id, room_id: Number(roomSelect.value), consent: true});
       current = {id: result.call_id, caller: client, callee_name: user.worker};
+      setChatToolsExpanded(true);
       panel.open = true; say(user.worker + ' 님에게 연결 요청 중입니다.'); showHangup();
     } catch (error) { resetMedia(); throw error; }
     finally { busy = false; }
   }
   function incoming(call) {
     current = call; panel.open = true;
+    setChatToolsExpanded(true);
     const roomName = [...roomSelect.options].find(option => Number(option.value) === call.room_id)?.textContent || '선택된 채팅방';
     say(call.caller_name + ' 님의 통화 요청입니다. 수락하면 음성이 텍스트로 변환되어 ' + roomName + '에 저장됩니다.');
     actions.replaceChildren(button('녹취 동의 및 수락', 'btn-primary', async () => {
