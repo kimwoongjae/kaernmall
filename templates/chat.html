@@ -40,6 +40,9 @@
   #chatJumpBottom { position:absolute; z-index:4; right:1rem; bottom:1rem; width:2.8rem; height:2.8rem; display:grid; place-items:center; border:1px solid rgba(0,0,0,.12); border-radius:50%; box-shadow:0 .2rem .65rem rgba(0,0,0,.22); }
   #chatText { min-height:54px; max-height:140px; }
   .chat-attachment-panel { display:flex; align-items:center; gap:.45rem; }
+  .chat-room-list { display:flex; flex-wrap:wrap; gap:.45rem; max-height:7rem; overflow:auto; }
+  .chat-room-chip { max-width:14rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chat-room-current { display:flex; align-items:center; gap:.45rem; min-width:0; }
   .chat-composer { display:flex; flex:1 1 auto; min-width:0; align-items:end; gap:.5rem; }
   #chatPlus { display:none; }
   @media(max-width:767.98px){
@@ -50,6 +53,8 @@
     .chat-shell > .card:nth-child(2) { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; margin-bottom:0!important; padding:.5rem!important; }
     .chat-shell > .card:nth-child(2) > .position-relative { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
     #chatToolsPanel { max-height:25dvh; overflow-y:auto; }
+    .chat-room-list { flex-wrap:nowrap; max-height:none; overflow-x:auto; overflow-y:hidden; padding-bottom:.15rem; }
+    .chat-room-chip { flex:0 0 auto; max-width:11rem; }
     .chat-line { max-width:94%; min-width:0; }
     .chat-bubble { max-width:100%; word-break:normal; overflow-wrap:anywhere; }
     #chatMessages, .chat-shell.chat-tools-closed #chatMessages { flex:1 1 auto; min-height:0; height:auto; }
@@ -84,18 +89,26 @@
   <div class="card p-3 p-md-4 mb-3">
     <div class="d-flex flex-wrap align-items-center gap-2">
       <h1 class="h4 fw-bold mb-0"><i class="bi bi-chat-dots-fill text-primary me-2"></i>업무 채팅</h1>
-      <span class="badge text-bg-success">공유 대화</span>
       <button id="chatToolsToggle" class="ms-auto btn btn-outline-secondary btn-sm" type="button" aria-expanded="false" aria-controls="chatToolsPanel"><i class="bi bi-chevron-down me-1"></i>도구 펼치기</button>
     </div>
-    <div id="chatToolsPanel" class="d-none">
-    <div class="d-flex align-items-center gap-2 mt-3">
-      <label class="small text-muted" for="chatWorkerSelect">작업자</label>
-      <select id="chatWorkerSelect" class="form-select form-select-sm" style="width:auto;min-width:130px" aria-label="공용 작업자 선택"></select>
+    <div class="mt-3">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <strong class="small text-muted">채팅방</strong>
+        <button id="chatRoomCreate" class="btn btn-primary btn-sm" type="button"><i class="bi bi-plus-lg me-1"></i>방 추가</button>
+        <div class="chat-room-current ms-auto">
+          <strong id="chatCurrentRoomName" class="text-truncate">업무 채팅</strong>
+          <button id="chatRoomRename" class="btn btn-outline-secondary btn-sm" type="button" title="채팅방 이름 변경" aria-label="채팅방 이름 변경"><i class="bi bi-pencil-square"></i></button>
+          <button id="chatRoomDelete" class="btn btn-outline-danger btn-sm" type="button" title="현재 채팅방 삭제" aria-label="현재 채팅방 삭제"><i class="bi bi-trash"></i></button>
+        </div>
+      </div>
+      <div id="chatRoomList" class="chat-room-list" role="tablist" aria-label="채팅방 목록"></div>
+      <div class="small text-muted mt-1">작성자: <span id="chatCurrentWorker"></span></div>
     </div>
+    <div id="chatToolsPanel" class="d-none">
     <div class="d-flex flex-wrap gap-2 mt-3">
       <label class="btn btn-outline-secondary btn-sm mb-0" for="kakaoImportFile"><i class="bi bi-clock-history me-1"></i>카카오톡 대화 가져오기</label>
       <input id="kakaoImportFile" type="file" class="d-none" accept=".txt,text/plain">
-      <span class="chat-tool-note small text-muted align-self-center">작업자 이름은 서버 공용 목록입니다. 다른 기기에서도 같은 이름을 선택하면 같은 작업자로 연결됩니다. 로그인 인증은 아닙니다. 업로드 파일은 서버의 C:\KaeruChatFiles에 저장됩니다.</span>
+      <span class="chat-tool-note small text-muted align-self-center">작성자는 화면 오른쪽 위에 입력한 작업자 이름을 사용합니다. 로그인 인증은 아닙니다. 업로드 파일은 서버의 C:\KaeruChatFiles에 저장됩니다.</span>
     </div>
     <div class="mt-3 pt-3 border-top">
       <div class="d-flex flex-wrap gap-2 align-items-center">
@@ -171,11 +184,11 @@
 <script>
 const chatMessages = document.getElementById('chatMessages');
 const chatText = document.getElementById('chatText');
-const chatWorkerSelect = document.getElementById('chatWorkerSelect');
 const chatDateFloat = document.getElementById('chatDateFloat');
 const chatShell = document.getElementById('chatShell');
 const chatToolsPanel = document.getElementById('chatToolsPanel');
 const chatToolsToggle = document.getElementById('chatToolsToggle');
+const chatRoomList = document.getElementById('chatRoomList');
 let chatLastId = 0;
 let chatFirstLoad = true;
 let chatBusy = false;
@@ -189,6 +202,9 @@ let chatGalleryButtons = [];
 let chatGalleryIndex = 0;
 let chatGalleryTouchStartX = null;
 let chatSending = false;
+let chatRooms = [];
+let activeChatRoomId = Number(localStorage.getItem('km_chat_room')) || 1;
+let pendingRoomReload = false;
 let chatNotificationsEnabled = ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('km_chat_notifications') === '1');
 let chatAudioContext = null;
 
@@ -239,49 +255,115 @@ function makeOlderChatBatch(items) {
   return fragment;
 }
 
-function applyChatWorkerName(name) {
-  localStorage.setItem('km_worker', name);
-  if (typeof renderWorkerName === 'function') renderWorkerName(name);
-  window.dispatchEvent(new CustomEvent('kaeru-worker-changed', { detail: { worker: name } }));
+function updateChatWorkerLabel() {
+  document.getElementById('chatCurrentWorker').textContent = getWorkerName();
 }
+updateChatWorkerLabel();
+window.addEventListener('kaeru-worker-changed', updateChatWorkerLabel);
+window.addEventListener('storage', event => {
+  if (event.key === 'km_worker') updateChatWorkerLabel();
+});
 
-async function loadChatWorkers() {
-  const current = getWorkerName();
-  try {
-    let response = await fetch('/api/chat/workers', { cache: 'no-store' });
-    let data = await response.json();
-    if (!response.ok || !data.success) throw new Error(data.message || '작업자 목록을 불러오지 못했습니다.');
-    if (!(data.workers || []).includes(current)) {
-      response = await fetch('/api/chat/workers', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: current })
-      });
-      data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.message || '작업자 이름을 저장하지 못했습니다.');
-      response = await fetch('/api/chat/workers', { cache: 'no-store' });
-      data = await response.json();
-    }
-    chatWorkerSelect.replaceChildren();
-    for (const name of data.workers || []) {
-      const option = document.createElement('option');
-      option.value = name; option.textContent = name;
-      chatWorkerSelect.appendChild(option);
-    }
-    if (![...(data.workers || [])].includes(current)) {
-      const option = document.createElement('option'); option.value = current; option.textContent = current;
-      chatWorkerSelect.appendChild(option);
-    }
-    chatWorkerSelect.value = current;
-  } catch (error) { showChatNotice(error.message, true); }
-}
-
-chatWorkerSelect.addEventListener('change', () => applyChatWorkerName(chatWorkerSelect.value));
-window.addEventListener('kaeru-worker-changed', event => {
-  const name = event.detail?.worker || getWorkerName();
-  if (![...chatWorkerSelect.options].some(option => option.value === name)) {
-    const option = document.createElement('option'); option.value = name; option.textContent = name;
-    chatWorkerSelect.appendChild(option);
+function renderChatRooms() {
+  chatRoomList.replaceChildren();
+  const activeRoom = chatRooms.find(room => Number(room.id) === activeChatRoomId);
+  document.getElementById('chatCurrentRoomName').textContent = activeRoom?.name || '채팅방';
+  document.getElementById('chatRoomDelete').disabled = chatRooms.length <= 1;
+  for (const room of chatRooms) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `btn btn-sm chat-room-chip ${Number(room.id) === activeChatRoomId ? 'btn-primary' : 'btn-outline-primary'}`;
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-selected', String(Number(room.id) === activeChatRoomId));
+    button.textContent = room.name;
+    button.title = room.name;
+    button.addEventListener('click', () => selectChatRoom(Number(room.id)));
+    chatRoomList.appendChild(button);
   }
-  chatWorkerSelect.value = name;
+}
+
+async function loadChatRooms() {
+  const response = await fetch('/api/chat/rooms', { cache: 'no-store' });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.message || '채팅방 목록을 불러오지 못했습니다.');
+  chatRooms = data.rooms || [];
+  if (!chatRooms.length) throw new Error('채팅방이 없습니다. 방을 추가해주세요.');
+  if (!chatRooms.some(room => Number(room.id) === activeChatRoomId)) activeChatRoomId = Number(chatRooms[0].id);
+  localStorage.setItem('km_chat_room', String(activeChatRoomId));
+  renderChatRooms();
+  await loadSharedChat(true);
+}
+
+async function selectChatRoom(roomId) {
+  if (roomId === activeChatRoomId) return;
+  activeChatRoomId = roomId;
+  localStorage.setItem('km_chat_room', String(roomId));
+  chatSearchActive = false;
+  document.getElementById('chatSearchInput').value = '';
+  document.getElementById('chatSearchStatus').textContent = '';
+  renderChatRooms();
+  chatLastId = 0;
+  chatOldestId = 0;
+  chatOlderReached = false;
+  chatFirstLoad = true;
+  chatMessages.replaceChildren();
+  if (chatBusy) pendingRoomReload = true;
+  else await loadSharedChat(true);
+}
+
+document.getElementById('chatRoomCreate').addEventListener('click', async () => {
+  const name = prompt('새 채팅방 이름을 입력하세요:', '새 채팅방');
+  if (name === null) return;
+  try {
+    const response = await fetch('/api/chat/rooms', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '채팅방을 만들지 못했습니다.');
+    chatRooms.unshift({ ...data.room, message_count: 0 });
+    await selectChatRoom(Number(data.room.id));
+    renderChatRooms();
+    showChatNotice('채팅방을 만들었습니다.');
+  } catch (error) { showChatNotice(error.message, true); }
+});
+
+document.getElementById('chatRoomRename').addEventListener('click', async () => {
+  const room = chatRooms.find(item => Number(item.id) === activeChatRoomId);
+  if (!room) return;
+  const name = prompt('채팅방 이름을 입력하세요:', room.name);
+  if (name === null || name.trim() === room.name) return;
+  try {
+    const response = await fetch(`/api/chat/rooms/${activeChatRoomId}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '채팅방 이름을 바꾸지 못했습니다.');
+    room.name = data.room.name;
+    renderChatRooms();
+    showChatNotice('채팅방 이름을 변경했습니다.');
+  } catch (error) { showChatNotice(error.message, true); }
+});
+
+document.getElementById('chatRoomDelete').addEventListener('click', async () => {
+  const room = chatRooms.find(item => Number(item.id) === activeChatRoomId);
+  if (!room || chatRooms.length <= 1) return;
+  if (!confirm(`“${room.name}” 채팅방과 그 안의 대화, 첨부파일을 삭제할까요? 삭제 후 복구할 수 없습니다.`)) return;
+  try {
+    const response = await fetch(`/api/chat/rooms/${activeChatRoomId}`, { method: 'DELETE' });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || '채팅방을 삭제하지 못했습니다.');
+    chatRooms = chatRooms.filter(item => Number(item.id) !== activeChatRoomId);
+    activeChatRoomId = Number(chatRooms[0].id);
+    localStorage.setItem('km_chat_room', String(activeChatRoomId));
+    chatLastId = 0;
+    chatOldestId = 0;
+    chatOlderReached = false;
+    chatFirstLoad = true;
+    chatSearchActive = false;
+    renderChatRooms();
+    await loadSharedChat(true);
+    showChatNotice(data.message);
+  } catch (error) { showChatNotice(error.message, true); }
 });
 
 function renderChatMessage(item) {
@@ -391,15 +473,20 @@ function renderChatMessage(item) {
 }
 
 async function loadSharedChat(initial = false) {
-  if (chatBusy || chatSearchActive || document.visibilityState !== 'visible') return;
+  if (chatBusy) { if (initial) pendingRoomReload = true; return; }
+  if (chatSearchActive || document.visibilityState !== 'visible') return;
   chatBusy = true;
+  const loadingRoomId = activeChatRoomId;
   const nearBottom = chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight < 100;
   try {
     const worker = encodeURIComponent(getWorkerName());
-    const url = initial ? `/api/chat/messages?worker=${worker}` : `/api/chat/messages?after=${chatLastId}&worker=${worker}`;
+    const url = initial
+      ? `/api/chat/messages?room_id=${loadingRoomId}&worker=${worker}`
+      : `/api/chat/messages?room_id=${loadingRoomId}&after=${chatLastId}&worker=${worker}`;
     const response = await fetch(url, { cache: 'no-store' });
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.message || '채팅을 불러오지 못했습니다.');
+    if (loadingRoomId !== activeChatRoomId) return;
     if (initial) {
       chatMessages.replaceChildren(); lastRenderedChatDate = ''; chatLastId = 0;
       chatOldestId = 0; chatOlderReached = false;
@@ -423,8 +510,14 @@ async function loadSharedChat(initial = false) {
     updateChatJumpBottom();
     chatFirstLoad = false;
   } catch (error) {
-    if (chatFirstLoad) chatMessages.innerHTML = `<div class="text-center text-danger py-5">${error.message}</div>`;
-  } finally { chatBusy = false; }
+    if (loadingRoomId === activeChatRoomId && chatFirstLoad) chatMessages.innerHTML = `<div class="text-center text-danger py-5">${error.message}</div>`;
+  } finally {
+    chatBusy = false;
+    if (pendingRoomReload) {
+      pendingRoomReload = false;
+      await loadSharedChat(true);
+    }
+  }
 }
 
 async function loadOlderChat() {
@@ -433,7 +526,7 @@ async function loadOlderChat() {
   const oldHeight = chatMessages.scrollHeight;
   const oldTop = chatMessages.scrollTop;
   try {
-    const response = await fetch(`/api/chat/messages?before=${chatOldestId}&worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
+    const response = await fetch(`/api/chat/messages?room_id=${activeChatRoomId}&before=${chatOldestId}&worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.message || '이전 대화를 불러오지 못했습니다.');
     const items = data.messages || [];
@@ -474,6 +567,7 @@ document.getElementById('chatForm').addEventListener('submit', async event => {
   if (!message && !files.length) return;
   const form = new FormData();
   form.append('worker', getWorkerName());
+  form.append('room_id', String(activeChatRoomId));
   form.append('message', message);
   if (chatReplyTarget) form.append('reply_to_id', chatReplyTarget.id);
   for (const file of files) form.append('files', file);
@@ -623,7 +717,7 @@ async function jumpToChatMessage(messageId) {
     try {
       chatSearchActive = true;
       document.getElementById('chatSearchStatus').textContent = '원본 메시지 주변 대화를 불러오는 중...';
-      const response = await fetch(`/api/chat/messages/${messageId}/context?worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
+      const response = await fetch(`/api/chat/messages/${messageId}/context?room_id=${activeChatRoomId}&worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.message || '원본 메시지를 찾지 못했습니다.');
       chatMessages.replaceChildren(); lastRenderedChatDate = ''; chatLastId = 0;
@@ -661,7 +755,7 @@ document.getElementById('chatSearchForm').addEventListener('submit', async event
   status.textContent = '검색 중...';
   chatSearchActive = true;
   try {
-    const response = await fetch(`/api/chat/search?q=${encodeURIComponent(query)}&worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
+    const response = await fetch(`/api/chat/search?q=${encodeURIComponent(query)}&room_id=${activeChatRoomId}&worker=${encodeURIComponent(getWorkerName())}`, { cache: 'no-store' });
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.message || '검색하지 못했습니다.');
     chatMessages.replaceChildren(); lastRenderedChatDate = '';
@@ -740,8 +834,8 @@ function showChatNotice(message, error = false) {
 document.getElementById('kakaoImportFile').addEventListener('change', async event => {
   const file = event.target.files[0];
   if (!file) return;
-  if (!confirm(`카카오톡 대화 파일 “${file.name}”을 공유 대화에 가져올까요? 같은 파일은 중복으로 가져오지 않습니다.`)) { event.target.value = ''; return; }
-  const form = new FormData(); form.append('file', file);
+  if (!confirm(`카카오톡 대화 파일 “${file.name}”을 “${document.getElementById('chatCurrentRoomName').textContent}”에 가져올까요? 같은 파일은 중복으로 가져오지 않습니다.`)) { event.target.value = ''; return; }
+  const form = new FormData(); form.append('file', file); form.append('room_id', String(activeChatRoomId));
   try {
     const response = await fetch('/api/chat/import-kakao', { method: 'POST', body: form });
     const data = await response.json();
@@ -753,8 +847,7 @@ document.getElementById('kakaoImportFile').addEventListener('change', async even
   finally { event.target.value = ''; }
 });
 
-loadChatWorkers();
-loadSharedChat(true);
+loadChatRooms().catch(error => showChatNotice(error.message, true));
 setInterval(() => loadSharedChat(false), 2500);
 </script>
 {% endblock %}

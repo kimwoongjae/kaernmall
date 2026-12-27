@@ -2,19 +2,64 @@
 
 import subprocess
 import sys
+import os
 from datetime import datetime
 from pathlib import Path
+import shutil
 
 
 REPO_DIR = Path(__file__).resolve().parent
 BRANCH = "main"
 REMOTE = "origin"
+GIT_EXECUTABLE: Path | None = None
+
+
+def find_git_executable() -> Path | None:
+    """Find Git even when a double-clicked batch file has a minimal PATH."""
+    candidates: list[Path] = []
+    on_path = shutil.which("git")
+    if on_path:
+        candidates.append(Path(on_path))
+
+    program_files = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+    local_app_data = Path(os.environ.get("LOCALAPPDATA", ""))
+    candidates.extend([
+        program_files / "Git" / "cmd" / "git.exe",
+        program_files / "Git" / "bin" / "git.exe",
+        program_files / "GitHub Desktop" / "app" / "resources" / "app" / "git" / "cmd" / "git.exe",
+        local_app_data / "Programs" / "Git" / "cmd" / "git.exe",
+        # Current Codex desktop package; WindowsApps can block directory
+        # enumeration while still allowing access to a known executable path.
+        program_files / "WindowsApps" /
+        "OpenAI.CodexPrimaryRuntime.v26-1221-1159-0_26.1221.1159.0_x64__3k8sg7r9htsxt" /
+        "dependencies" / "native" / "git" / "cmd" / "git.exe",
+    ])
+
+    # Codex ships a private Git that is not always added to Explorer/CMD PATH.
+    windows_apps = program_files / "WindowsApps"
+    try:
+        candidates.extend(
+            app / "dependencies" / "native" / "git" / "cmd" / "git.exe"
+            for app in windows_apps.glob("OpenAI.CodexPrimaryRuntime.*")
+        )
+    except OSError:
+        pass
+
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return candidate.resolve()
+        except OSError:
+            continue
+    return None
 
 
 def run_git(*args: str) -> subprocess.CompletedProcess[str]:
     """Run Git in this repository and preserve both output streams."""
+    if GIT_EXECUTABLE is None:
+        raise FileNotFoundError("Git 실행 파일을 찾을 수 없습니다.")
     return subprocess.run(
-        ["git", *args],
+        [str(GIT_EXECUTABLE), *args],
         cwd=REPO_DIR,
         text=True,
         encoding="utf-8",
@@ -53,6 +98,12 @@ def main() -> int:
     print("🚀 카에루몰 GitHub 업로드를 시작합니다")
     print(f"저장소: {REPO_DIR}")
     print("=" * 60)
+
+    global GIT_EXECUTABLE
+    GIT_EXECUTABLE = find_git_executable()
+    if GIT_EXECUTABLE is None:
+        return fail("Git 실행 파일을 찾지 못했습니다. Git for Windows를 설치하거나 PATH를 확인해주세요.")
+    print(f"Git: {GIT_EXECUTABLE}")
 
     root, error = output_of("rev-parse", "--show-toplevel")
     if error:

@@ -262,6 +262,77 @@ def api_chat_workers():
         conn.close()
 
 
+@app.route("/api/chat/rooms", methods=["GET", "POST"])
+def api_chat_rooms():
+    conn = database.get_connection()
+    try:
+        if request.method == "GET":
+            rows = conn.execute(
+                "SELECT r.id, r.name, r.created_at, COUNT(m.id) AS message_count, "
+                "MAX(m.id) AS last_message_id FROM chat_rooms r "
+                "LEFT JOIN chat_messages m ON m.room_id = r.id "
+                "GROUP BY r.id ORDER BY COALESCE(MAX(m.id), r.id) DESC, r.id DESC"
+            ).fetchall()
+            return jsonify({"success": True, "rooms": [dict(row) for row in rows]})
+
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("name", "")).strip()[:80]
+        if not name:
+            return jsonify({"success": False, "message": "채팅방 이름을 입력해주세요."}), 400
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO chat_rooms (name, created_at) VALUES (?, ?)",
+                (name, database.local_now_str()),
+            )
+        return jsonify({"success": True, "room": {"id": cursor.lastrowid, "name": name}}), 201
+    finally:
+        conn.close()
+
+
+@app.route("/api/chat/rooms/<int:room_id>", methods=["PATCH", "DELETE"])
+def api_chat_room(room_id):
+    payload = request.get_json(silent=True) or {}
+    conn = database.get_connection()
+    stored_names = []
+    try:
+        room = conn.execute("SELECT id, name FROM chat_rooms WHERE id = ?", (room_id,)).fetchone()
+        if not room:
+            return jsonify({"success": False, "message": "채팅방을 찾을 수 없습니다."}), 404
+
+        if request.method == "PATCH":
+            name = str(payload.get("name", "")).strip()[:80]
+            if not name:
+                return jsonify({"success": False, "message": "채팅방 이름을 입력해주세요."}), 400
+            with conn:
+                conn.execute("UPDATE chat_rooms SET name = ? WHERE id = ?", (name, room_id))
+            return jsonify({"success": True, "room": {"id": room_id, "name": name}})
+
+        room_count = conn.execute("SELECT COUNT(*) FROM chat_rooms").fetchone()[0]
+        if room_count <= 1:
+            return jsonify({"success": False, "message": "채팅방은 최소 하나 이상 있어야 합니다."}), 400
+        stored_names = [row["stored_name"] for row in conn.execute(
+            "SELECT a.stored_name FROM chat_attachments a "
+            "JOIN chat_messages m ON m.id = a.message_id WHERE m.room_id = ?", (room_id,)
+        ).fetchall()]
+        with conn:
+            conn.execute("DELETE FROM chat_reactions WHERE message_id IN (SELECT id FROM chat_messages WHERE room_id = ?)", (room_id,))
+            conn.execute("DELETE FROM chat_attachments WHERE message_id IN (SELECT id FROM chat_messages WHERE room_id = ?)", (room_id,))
+            conn.execute("DELETE FROM chat_messages WHERE room_id = ?", (room_id,))
+            conn.execute("DELETE FROM chat_rooms WHERE id = ?", (room_id,))
+    finally:
+        conn.close()
+
+    upload_root = _chat_upload_directory().resolve()
+    for stored_name in stored_names:
+        path = (upload_root / Path(stored_name)).resolve()
+        if upload_root in path.parents:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                app.logger.warning("Could not remove deleted chat attachment %s", path)
+    return jsonify({"success": True, "message": "채팅방과 대화를 삭제했습니다."})
+
+
 @app.route("/api/chat/messages", methods=["GET", "POST"])
 def api_chat_messages():
     conn = database.get_connection()
@@ -270,26 +341,37 @@ def api_chat_messages():
             try:
                 after_id = max(0, int(request.args.get("after", "0")))
                 before_id = max(0, int(request.args.get("before", "0")))
+                room_id = max(1, int(request.args.get("room_id", "1")))
             except ValueError:
                 return jsonify({"success": False, "message": "메시지 위치 값이 올바르지 않습니다."}), 400
+            if not conn.execute("SELECT 1 FROM chat_rooms WHERE id = ?", (room_id,)).fetchone():
+                return jsonify({"success": False, "message": "채팅방을 찾을 수 없습니다."}), 404
             if before_id:
                 rows = conn.execute(
                     "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages "
-                    "WHERE id < ? ORDER BY id DESC LIMIT 100", (before_id,)
+                    "WHERE room_id = ? AND id < ? ORDER BY id DESC LIMIT 100", (room_id, before_id)
                 ).fetchall()[::-1]
             elif after_id:
                 rows = conn.execute(
-                    "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages WHERE id > ? ORDER BY id LIMIT 300",
-                    (after_id,),
+                    "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages "
+                    "WHERE room_id = ? AND id > ? ORDER BY id LIMIT 300",
+                    (room_id, after_id),
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages ORDER BY id DESC LIMIT 100"
+                    "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages "
+                    "WHERE room_id = ? ORDER BY id DESC LIMIT 100", (room_id,)
                 ).fetchall()[::-1]
             viewer = str(request.args.get("worker", ""))[:60]
             return jsonify({"success": True, "messages": _chat_messages_by_ids(conn, rows, viewer)})
 
         worker = str(request.form.get("worker", "작업자1")).strip()[:60] or "작업자1"
+        try:
+            room_id = max(1, int(request.form.get("room_id", "1")))
+        except ValueError:
+            return jsonify({"success": False, "message": "채팅방 정보가 올바르지 않습니다."}), 400
+        if not conn.execute("SELECT 1 FROM chat_rooms WHERE id = ?", (room_id,)).fetchone():
+            return jsonify({"success": False, "message": "채팅방을 찾을 수 없습니다."}), 404
         message = str(request.form.get("message", "")).strip()
         raw_reply_to_id = str(request.form.get("reply_to_id", "")).strip()
         if raw_reply_to_id:
@@ -299,8 +381,9 @@ def api_chat_messages():
                 return jsonify({"success": False, "message": "답장 대상이 올바르지 않습니다."}), 400
         else:
             reply_to_id = None
-        if reply_to_id and not conn.execute("SELECT 1 FROM chat_messages WHERE id = ?", (reply_to_id,)).fetchone():
-            return jsonify({"success": False, "message": "답장하려는 메시지를 찾을 수 없습니다."}), 404
+        if reply_to_id and not conn.execute(
+                "SELECT 1 FROM chat_messages WHERE id = ? AND room_id = ?", (reply_to_id, room_id)).fetchone():
+            return jsonify({"success": False, "message": "답장하려는 메시지를 이 채팅방에서 찾을 수 없습니다."}), 404
         files = [file for file in request.files.getlist("files") if file and file.filename]
         if not message and not files:
             return jsonify({"success": False, "message": "메시지나 파일을 입력해주세요."}), 400
@@ -340,8 +423,9 @@ def api_chat_messages():
                     (worker, uploaded_at),
                 )
                 cursor = conn.execute(
-                    "INSERT INTO chat_messages (worker, message, created_at, source, reply_to_id) VALUES (?, ?, ?, 'chat', ?)",
-                    (worker, message, uploaded_at, reply_to_id),
+                    "INSERT INTO chat_messages (worker, message, created_at, source, reply_to_id, room_id) "
+                    "VALUES (?, ?, ?, 'chat', ?, ?)",
+                    (worker, message, uploaded_at, reply_to_id, room_id),
                 )
                 message_id = cursor.lastrowid
                 for original_name, safe_name, content, content_type in prepared:
@@ -411,24 +495,28 @@ def api_chat_delete_message(message_id):
 
 @app.route("/api/chat/messages/<int:message_id>/context")
 def api_chat_message_context(message_id):
+    try:
+        room_id = max(1, int(request.args.get("room_id", "1")))
+    except ValueError:
+        return jsonify({"success": False, "message": "채팅방 정보가 올바르지 않습니다."}), 400
     conn = database.get_connection()
     try:
         target = conn.execute(
-            "SELECT id FROM chat_messages WHERE id = ?", (message_id,)
+            "SELECT id FROM chat_messages WHERE id = ? AND room_id = ?", (message_id, room_id)
         ).fetchone()
         if not target:
             return jsonify({"success": False, "message": "원본 메시지를 찾을 수 없습니다."}), 404
         before = conn.execute(
             "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages "
-            "WHERE id < ? ORDER BY id DESC LIMIT 40", (message_id,)
+            "WHERE room_id = ? AND id < ? ORDER BY id DESC LIMIT 40", (room_id, message_id)
         ).fetchall()[::-1]
         current = conn.execute(
-            "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages WHERE id = ?",
-            (message_id,),
+            "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages WHERE id = ? AND room_id = ?",
+            (message_id, room_id),
         ).fetchone()
         after = conn.execute(
             "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages "
-            "WHERE id > ? ORDER BY id LIMIT 40", (message_id,)
+            "WHERE room_id = ? AND id > ? ORDER BY id LIMIT 40", (room_id, message_id)
         ).fetchall()
         viewer = str(request.args.get("worker", ""))[:60]
         return jsonify({"success": True, "target_id": message_id,
@@ -482,7 +570,15 @@ def api_chat_search():
     try:
         pattern = f"%{query}%"
         where = "(m.message LIKE ? OR m.worker LIKE ? OR EXISTS (SELECT 1 FROM chat_attachments a WHERE a.message_id = m.id AND a.original_name LIKE ?))"
-        params = (pattern, pattern, pattern)
+        params = [pattern, pattern, pattern]
+        room_value = str(request.args.get("room_id", "")).strip()
+        if room_value:
+            try:
+                room_id = max(1, int(room_value))
+            except ValueError:
+                return jsonify({"success": False, "message": "채팅방 정보가 올바르지 않습니다."}), 400
+            where += " AND m.room_id = ?"
+            params.append(room_id)
         total = conn.execute(f"SELECT COUNT(*) FROM chat_messages m WHERE {where}", params).fetchone()[0]
         rows = conn.execute(
             f"SELECT m.id, m.worker, m.message, m.created_at, m.source, m.reply_to_id FROM chat_messages m WHERE {where} ORDER BY m.created_at, m.id LIMIT 300",
@@ -522,12 +618,18 @@ def api_chat_import_kakao():
     uploaded = request.files.get("file")
     if not uploaded or not uploaded.filename.lower().endswith(".txt"):
         return jsonify({"success": False, "message": "카카오톡 대화 내보내기 .txt 파일을 선택해주세요."}), 400
+    try:
+        room_id = max(1, int(request.form.get("room_id", "1")))
+    except ValueError:
+        return jsonify({"success": False, "message": "채팅방 정보가 올바르지 않습니다."}), 400
     content = uploaded.read(30 * 1024 * 1024 + 1)
     if len(content) > 30 * 1024 * 1024:
         return jsonify({"success": False, "message": "대화 파일은 30MB 이하여야 합니다."}), 413
     digest = hashlib.sha256(content).hexdigest()
     conn = database.get_connection()
     try:
+        if not conn.execute("SELECT 1 FROM chat_rooms WHERE id = ?", (room_id,)).fetchone():
+            return jsonify({"success": False, "message": "채팅방을 찾을 수 없습니다."}), 404
         existing = conn.execute("SELECT message_count FROM chat_imports WHERE content_hash = ?", (digest,)).fetchone()
         if existing:
             return jsonify({"success": True, "already_imported": True,
@@ -574,8 +676,8 @@ def api_chat_import_kakao():
             return jsonify({"success": False, "message": "가져올 대화 메시지를 찾지 못했습니다."}), 400
         with conn:
             conn.executemany(
-                "INSERT INTO chat_messages (worker, message, created_at, source) VALUES (?, ?, ?, 'kakao')",
-                [(item["worker"], item["message"][:20000], item["created_at"]) for item in parsed_messages],
+                "INSERT INTO chat_messages (worker, message, created_at, source, room_id) VALUES (?, ?, ?, 'kakao', ?)",
+                [(item["worker"], item["message"][:20000], item["created_at"], room_id) for item in parsed_messages],
             )
             conn.execute(
                 "INSERT INTO chat_imports (content_hash, source_name, imported_at, message_count) VALUES (?, ?, ?, ?)",

@@ -235,20 +235,35 @@ def init_db():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_item_status_history_item_id ON item_status_history(item_number, id)")
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_rooms (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        conn.execute(
+            "INSERT OR IGNORE INTO chat_rooms (id, name, created_at) VALUES (1, ?, ?)",
+            ("업무 채팅", local_now_str()),
+        )
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS chat_messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 worker TEXT NOT NULL,
                 message TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
                 source TEXT NOT NULL DEFAULT 'chat',
-                reply_to_id INTEGER
+                reply_to_id INTEGER,
+                room_id INTEGER NOT NULL DEFAULT 1
             )
         """)
         chat_message_columns = {row["name"] for row in conn.execute("PRAGMA table_info(chat_messages)").fetchall()}
         if "reply_to_id" not in chat_message_columns:
             conn.execute("ALTER TABLE chat_messages ADD COLUMN reply_to_id INTEGER")
+        if "room_id" not in chat_message_columns:
+            conn.execute("ALTER TABLE chat_messages ADD COLUMN room_id INTEGER NOT NULL DEFAULT 1")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_id ON chat_messages(id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_created ON chat_messages(created_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_room_id ON chat_messages(room_id, id)")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS chat_workers (
                 name TEXT PRIMARY KEY,
