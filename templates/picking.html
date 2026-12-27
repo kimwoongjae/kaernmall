@@ -164,16 +164,25 @@ function checkPickingProductQr(rawValue) {
     const missing = numbers.filter(number => !listNumbers.has(number));
     matched.forEach(number => pickingScannedItems.add(number));
     renderPickingGroups();
-    showPickingQrResult(matched, missing);
+    showPickingQrResult(numbers, matched, missing);
 }
 
-function showPickingQrResult(matched, missing) {
+function showPickingQrResult(numbers, matched, missing) {
     const el = document.getElementById('pickingMessage');
     el.replaceChildren();
-    el.className = 'small mt-2';
+    el.className = 'small mt-2 fw-semibold';
     const title = document.createElement('span');
-    title.textContent = matched.length ? '피킹 목록 번호 ' : '피킹 목록 일치 번호 없음 ';
+    title.textContent = `QR ${numbers.length}개 중 ${matched.length}개 확인됨`;
     el.appendChild(title);
+    if (matched.length === numbers.length) {
+        const all = document.createElement('span');
+        all.className = 'text-primary ms-2';
+        all.textContent = '모두 확인됨';
+        el.appendChild(all);
+    }
+    if (matched.length) {
+        el.appendChild(document.createTextNode(' · 목록 있음 '));
+    }
     const addNumbers = (values, color) => {
         values.forEach((number, index) => {
             if (index) el.appendChild(document.createTextNode(', '));
@@ -185,11 +194,7 @@ function showPickingQrResult(matched, missing) {
     };
     addNumbers(matched, 'black');
     if (missing.length) {
-        if (matched.length) el.appendChild(document.createTextNode(' · 목록에 없는 번호 '));
-        else {
-            title.textContent = '피킹 목록에 없는 번호 ';
-            el.classList.add('text-danger');
-        }
+        el.appendChild(document.createTextNode(' · 목록 없음 '));
         addNumbers(missing, 'red');
     }
 }
@@ -243,7 +248,7 @@ async function renderPickingGroups() {
             else if (item.picked) tr.classList.add('table-primary');
             const groupAttr = escapePicking(item.group_number);
             const itemAttr = escapePicking(item.item_number);
-            tr.innerHTML = `<td class="fw-bold">${groupAttr}</td><td>${escapePicking(item.customer_name || '-')}</td><td class="font-monospace fw-bold">${itemAttr}</td><td><span class="badge text-bg-success fs-6">${escapePicking(formatPickLocation(item.location_code))}</span></td><td>${escapePicking(item.stock_status)}</td><td class="text-end"><button class="btn btn-sm ${item.picked ? 'btn-primary' : 'btn-outline-primary'} fw-bold" type="button" onclick="setPickingChecked('${groupAttr}','${itemAttr}',${!item.picked})">${item.picked ? '✓ 피킹 완료' : '확인'}</button></td>`;
+            tr.innerHTML = `<td class="fw-bold">${groupAttr}</td><td>${escapePicking(item.customer_name || '-')}</td><td class="font-monospace fw-bold">${itemAttr}</td><td><span class="badge text-bg-success fs-6">${escapePicking(formatPickLocation(item.location_code))}</span></td><td>${escapePicking(item.stock_status)}</td><td class="text-end"><button class="btn btn-sm ${item.picked ? 'btn-primary' : 'btn-outline-primary'} fw-bold" type="button" onclick="setPickingChecked('${groupAttr}','${itemAttr}',${!item.picked})">${item.picked ? '확인됨' : '확인'}</button></td>`;
         }
         tbody.appendChild(tr);
     });
@@ -283,7 +288,7 @@ async function setPickingChecked(group, itemNumber, checked) {
         });
         const data = await response.json();
         if (!response.ok || !data.success) throw new Error(data.message || '피킹 확인 저장에 실패했습니다.');
-        setPickingMessage(`${itemNumber} ${checked ? '피킹 완료로 확인했습니다.' : '확인 표시를 해제했습니다.'}`);
+        setPickingMessage(`${itemNumber} ${checked ? '확인 표시를 켰습니다.' : '확인 표시를 해제했습니다.'}`);
         await renderPickingGroups();
     } catch (error) {
         setPickingMessage(error.message, true);
