@@ -21,9 +21,11 @@ from PIL import Image
 from openpyxl import Workbook, load_workbook
 
 import database
+import chat_archive
 
 app = Flask(__name__)
 database.init_db()
+chat_archive.initialize_archive()
 app.jinja_env.globals["display_location_code"] = database.display_location_code
 app.jinja_env.globals["location_zone_code"] = database.location_zone_code
 
@@ -53,6 +55,9 @@ def _load_cloudflare_ai_settings():
 
 
 CF_ACCOUNT_ID, CF_API_TOKEN = _load_cloudflare_ai_settings()
+
+from chat_calls import create_call_blueprint
+app.register_blueprint(create_call_blueprint(CF_ACCOUNT_ID, CF_API_TOKEN))
 
 
 def _load_assistant_system_prompt():
@@ -194,12 +199,7 @@ def assistant_page():
 
 
 def _chat_upload_directory():
-    configured = os.environ.get("KAERU_CHAT_UPLOAD_DIR", "").strip()
-    if configured:
-        return Path(configured)
-    if os.name == "nt":
-        return Path(r"C:\KaeruChatFiles")
-    return Path(database.DB_PATH).resolve().parent / "chat_files"
+    return chat_archive.chat_root()
 
 
 def _chat_message_payload(row):
@@ -314,6 +314,7 @@ def api_chat_rooms():
                 "INSERT INTO chat_rooms (name, created_at) VALUES (?, ?)",
                 (name, database.local_now_str()),
             )
+        chat_archive.refresh_archive()
         return jsonify({"success": True, "room": {"id": cursor.lastrowid, "name": name}}), 201
     finally:
         conn.close()
@@ -335,6 +336,7 @@ def api_chat_room(room_id):
                 return jsonify({"success": False, "message": "채팅방 이름을 입력해주세요."}), 400
             with conn:
                 conn.execute("UPDATE chat_rooms SET name = ? WHERE id = ?", (name, room_id))
+            chat_archive.refresh_archive()
             return jsonify({"success": True, "room": {"id": room_id, "name": name}})
 
         room_count = conn.execute("SELECT COUNT(*) FROM chat_rooms").fetchone()[0]
@@ -360,6 +362,7 @@ def api_chat_room(room_id):
                 path.unlink(missing_ok=True)
             except OSError:
                 app.logger.warning("Could not remove deleted chat attachment %s", path)
+    chat_archive.refresh_archive()
     return jsonify({"success": True, "message": "채팅방과 대화를 삭제했습니다."})
 
 
@@ -460,7 +463,8 @@ def api_chat_messages():
                 message_id = cursor.lastrowid
                 for original_name, safe_name, content, content_type in prepared:
                     stamp = uploaded_at.replace("-", "").replace(":", "").replace(" ", "_")
-                    stored_name = (Path(upload_date) / f"{stamp}_{safe_worker}_{uuid.uuid4().hex[:10]}_{safe_name}").as_posix()
+                    category = "사진" if chat_archive.is_photo(original_name, content_type) else "첨부파일"
+                    stored_name = (Path(category) / upload_date / f"{stamp}_{safe_worker}_{uuid.uuid4().hex[:10]}_{safe_name}").as_posix()
                     destination = upload_dir / stored_name
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     destination.write_bytes(content)
@@ -473,6 +477,7 @@ def api_chat_messages():
                     "SELECT id, worker, message, created_at, source, reply_to_id FROM chat_messages WHERE id = ?", (message_id,)
                 ).fetchone()
                 payload = _chat_messages_by_ids(conn, [row], worker)[0]
+            chat_archive.refresh_archive(room_id)
             return jsonify({"success": True, "message": payload})
         except Exception:
             for path in stored_paths:
@@ -520,6 +525,7 @@ def api_chat_delete_message(message_id):
                     path.parent.rmdir()
             except OSError:
                 app.logger.warning("Could not remove deleted chat attachment %s", path)
+    chat_archive.refresh_archive()
     return jsonify({"success": True, "message": "메시지를 삭제했습니다."})
 
 
@@ -713,6 +719,7 @@ def api_chat_import_kakao():
                 "INSERT INTO chat_imports (content_hash, source_name, imported_at, message_count) VALUES (?, ?, ?, ?)",
                 (digest, Path(uploaded.filename).name[:240], database.local_now_str(), len(parsed_messages)),
             )
+        chat_archive.refresh_archive(room_id)
         return jsonify({"success": True, "imported": len(parsed_messages),
                         "message": f"카카오톡 대화 {len(parsed_messages)}건을 가져왔습니다."})
     finally:
@@ -735,9 +742,15 @@ def _assistant_chat_context(question):
             exact = re.compile(r"(?<!\d)(?:" + "|".join(map(re.escape, numbers)) + r")(?!\d)")
             matches = []
             for row in candidates:
-                if exact.search(str(row["message"] or "")):
+                message = str(row["message"] or "")
+                match = exact.search(message)
+                if match:
                     item = dict(row)
-                    item["message"] = str(item["message"] or "")[:900]
+                    # Long imported messages may mention the number far from
+                    # the beginning. Keep the matching passage visible.
+                    start = max(0, match.start() - 250)
+                    end = min(len(message), start + 900)
+                    item["message"] = ("…" if start else "") + message[start:end] + ("…" if end < len(message) else "")
                     matches.append(item)
                     if len(matches) >= 20:
                         break
@@ -771,12 +784,7 @@ def _assistant_chat_context(question):
                 item["message"] = str(item["message"] or "")[:900]
         else:
             matches = []
-        recent = [dict(row) for row in conn.execute(
-            "SELECT id, worker, message, created_at, source FROM chat_messages ORDER BY id DESC LIMIT 12"
-        ).fetchall()][::-1]
-        for item in recent:
-            item["message"] = str(item["message"] or "")[:900]
-        return {"matched_count": len(matches), "messages": matches or recent, "matched_messages": matches, "terms": terms}
+        return {"matched_count": len(matches), "messages": matches, "matched_messages": matches, "terms": terms}
     finally:
         conn.close()
 
@@ -869,10 +877,13 @@ def _assistant_inventory_context(question):
                     if item_number in seen_item_numbers:
                         continue
                     memo_text = str(item.get("memo") or "")
+                    exact_memo_number = next((number for number in numbers if re.search(
+                        rf"(?<!\d){re.escape(number)}(?!\d)", memo_text
+                    )), "")
+                    if not exact_memo_number:
+                        continue
                     item["matched_by"] = "메모"
-                    item["memo_search_number"] = next(
-                        (number for number in numbers if number in memo_text), ""
-                    )
+                    item["memo_search_number"] = exact_memo_number
                     items.append(item)
                     seen_item_numbers.add(item_number)
         else:
@@ -954,11 +965,47 @@ def _assistant_inventory_context(question):
                         {"status": record["status"], "at": record["recorded_at"]}
                     )
             for item in items:
+                item_number = str(item["item_number"]).strip()
                 item["location_code"] = database.display_location_code(item["location_code"])
-                item["current_shipping_status"] = shipping_status_by_number.get(str(item["item_number"]).strip(), "")
-                item["group_numbers"] = uploaded_groups_by_number.get(str(item["item_number"]).strip(), [])
-                if numbers:
-                    item["shipping_history"] = history_by_number.get(str(item["item_number"]), [])[-12:]
+                item["current_shipping_status"] = shipping_status_by_number.get(item_number, "")
+                item["group_numbers"] = uploaded_groups_by_number.get(item_number, [])
+                if not numbers:
+                    continue
+                original = conn.execute(
+                    "SELECT bundle_id, customer_name, location_code, created_at FROM items WHERE item_number = ?",
+                    (item_number,),
+                ).fetchone()
+                related = []
+                if original and original["bundle_id"]:
+                    peers = conn.execute(
+                        "SELECT item_number, location_code, status FROM items WHERE bundle_id = ? AND item_number <> ? "
+                        "ORDER BY item_number", (original["bundle_id"], item_number),
+                    ).fetchall()
+                    relation = "같은 입고 묶음번호"
+                elif original and original["customer_name"] and original["location_code"] and original["created_at"]:
+                    peers = conn.execute(
+                        "SELECT item_number, location_code, status FROM items "
+                        "WHERE customer_name = ? AND location_code = ? AND item_number <> ? "
+                        "AND ABS(strftime('%s', created_at) - strftime('%s', ?)) <= 120 "
+                        "ORDER BY item_number", (original["customer_name"], original["location_code"], item_number,
+                                                  original["created_at"]),
+                    ).fetchall()
+                    relation = "같은 고객·자리·입고 시각의 추정 묶음"
+                else:
+                    peers = []
+                    relation = ""
+                for peer in peers:
+                    peer_number = str(peer["item_number"])
+                    if relation.startswith("같은 고객"):
+                        if not (item_number.isdigit() and peer_number.isdigit()
+                                and abs(int(item_number) - int(peer_number)) <= 20):
+                            continue
+                    related.append({"item_number": peer_number, "status": peer["status"] or "",
+                                    "current_shipping_status": shipping_status_by_number.get(peer_number, ""),
+                                    "group_numbers": uploaded_groups_by_number.get(peer_number, [])})
+                item["related_items"] = related[:50]
+                item["related_basis"] = relation if related else ""
+                item["shipping_history"] = history_by_number.get(item_number, [])[-12:]
 
         number_set = set(numbers)
         group_numbers = set(number_set.intersection(uploaded_numbers_by_group))
@@ -1106,7 +1153,7 @@ def _is_warehouse_question(question):
         "재고", "상품", "보관", "자리", "위치", "현재상태", "배송", "진행", "접수", "고유번호",
         "번호", "고객", "이름", "메모", "입고", "출고", "수량", "건수", "국제배송", "택배",
         "피킹", "업로드", "창고", "어디", "찾아", "알려", "보여", "몇",
-        "대화", "채팅", "카카오톡", "누가", "말했",
+        "대화", "채팅", "카카오톡", "누가", "말했", "통화", "녹취",
     )
     return any(term in question for term in terms)
 
@@ -1149,6 +1196,35 @@ def _assistant_uploaded_status_numbers(question):
         return None
     finally:
         conn.close()
+
+
+def _assistant_related_shipping_lines(item):
+    peers = item.get("related_items") or []
+    if not peers:
+        return []
+    shipping_peers = [peer for peer in peers if "배송" in (peer.get("current_shipping_status") or "")
+                      or peer.get("current_shipping_status") in ("출고완료", "한국으로배송")]
+    if not shipping_peers:
+        return []
+    lines = [f"관련 입고 묶음 확인 ({item.get('related_basis')})"]
+    lines.extend(f"- {peer['item_number']}: {peer.get('current_shipping_status') or '배송 상태 없음'}"
+                 for peer in shipping_peers[:20])
+    if len(shipping_peers) > 20:
+        lines.append(f"외 {len(shipping_peers) - 20}건")
+    peer_statuses = sorted({peer.get("current_shipping_status") for peer in shipping_peers
+                            if peer.get("current_shipping_status")})
+    if item.get("current_shipping_status") and any(status != item["current_shipping_status"] for status in peer_statuses):
+        lines.append(f"조회한 건은 {item['current_shipping_status']}, 다른 묶음 상품은 {', '.join(peer_statuses)}으로 표시됩니다.")
+    same_group = bool(set(item.get("group_numbers") or []).intersection(
+        group for peer in shipping_peers for group in (peer.get("group_numbers") or [])
+    ))
+    if same_group:
+        lines.append("현재상태 업로드에서 같은 그룹번호가 확인됩니다. 개별 배송 상태는 위 기록을 확인해주세요.")
+    elif item.get("related_basis") == "같은 입고 묶음번호":
+        lines.append("같은 입고 묶음의 다른 상품에 배송 기록이 있습니다. 합배송 가능성이 있으나 실제 발송 여부는 추가 확인이 필요합니다.")
+    else:
+        lines.append("입고 정보가 비슷해 같은 상자였을 가능성이 있습니다. 묶음번호나 운송장으로 확인해주세요.")
+    return lines
 
 
 @app.route("/api/assistant/chat", methods=["POST"])
@@ -1331,6 +1407,7 @@ def api_assistant_chat():
                     lines.append("진행 이력: " + " → ".join(
                         f"{entry['status']} ({entry['at']})" for entry in history
                     ))
+                lines.extend(_assistant_related_shipping_lines(item))
                 item_answers.append("\n".join(lines))
             answer = "\n\n".join(item_answers)
             if context.get("fuzzy_match"):
@@ -1404,14 +1481,14 @@ def api_assistant_chat():
 
     compact_question = re.sub(r"\s+", "", question)
     asks_chat_search = any(term in compact_question for term in (
-        "채팅", "대화", "카카오톡", "메시지", "메세지", "보낸내용", "말한내용", "누가말", "대화기록"
+        "채팅", "대화", "카카오톡", "메시지", "메세지", "보낸내용", "말한내용", "누가말", "대화기록", "통화", "녹취"
     ))
     if asks_chat_search:
         matched_messages = chat_context.get("matched_messages", [])
         if matched_messages:
             lines = [f"업무 대화에서 관련 기록 {len(matched_messages)}건을 찾았습니다."]
             for entry in matched_messages[:40]:
-                source = "카카오톡 가져오기" if entry.get("source") == "kakao" else "업무 채팅"
+                source = {"kakao": "카카오톡 가져오기", "call": "통화 녹취"}.get(entry.get("source"), "업무 채팅")
                 text = str(entry.get("message") or "[첨부 파일]").strip()
                 lines.append(f"[{entry.get('created_at')}] {entry.get('worker') or '작업자'} ({source})\n{text}")
             if len(matched_messages) > 40:

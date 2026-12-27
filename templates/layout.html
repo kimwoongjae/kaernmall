@@ -342,5 +342,16 @@
         });
     </script>
     {% block scripts %}{% endblock %}
+    <details id="voiceCallPanel" class="shadow border rounded bg-white p-2" style="position:fixed;right:12px;bottom:85px;z-index:1040;max-width:min(340px,calc(100vw - 24px));">
+        <summary class="fw-semibold"><i class="bi bi-telephone me-1"></i>접속자 통화</summary>
+        <div class="small text-muted mt-2">접속한 작업자에게 1:1 음성 통화를 요청합니다. 양쪽 동의 후 음성이 Cloudflare에서 텍스트로 변환되어 선택된 채팅방에 저장됩니다.</div>
+        <label class="small mt-2" for="voiceCallRoom">녹취 저장 채팅방</label>
+        <select id="voiceCallRoom" class="form-select form-select-sm"></select>
+        <div id="voiceCallUsers" class="d-flex flex-wrap gap-2 mt-2"></div>
+        <div id="voiceCallStatus" class="small mt-2" role="status" aria-live="polite"></div>
+        <div id="voiceCallActions" class="d-flex flex-wrap gap-2 mt-2"></div>
+        <audio id="voiceCallRemote" autoplay playsinline controls class="d-none mt-2"></audio>
+    </details>
+    <script src="{{ url_for('static', filename='chat-calls.js') }}"></script>
 </body>
 </html>

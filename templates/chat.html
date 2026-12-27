@@ -454,7 +454,7 @@ function renderChatMessage(item) {
   meta.className = 'chat-meta';
   const date = chatDateParts(item.created_at);
   line.dataset.chatDate = date.key;
-  meta.textContent = `${item.worker || '작업자'} · ${date.time || item.created_at || ''}${item.source === 'kakao' ? ' · 가져온 대화' : ''}`;
+  meta.textContent = `${item.worker || '작업자'} · ${date.time || item.created_at || ''}${item.source === 'kakao' ? ' · 가져온 대화' : item.source === 'call' ? ' · 통화 녹취' : ''}`;
   line.appendChild(meta);
   if (item.reply_to) {
     const quote = document.createElement('div');
