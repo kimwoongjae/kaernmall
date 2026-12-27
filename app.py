@@ -22,10 +22,12 @@ from openpyxl import Workbook, load_workbook
 
 import database
 import chat_archive
+import inventory_archive
 
 app = Flask(__name__)
 database.init_db()
 chat_archive.initialize_archive()
+inventory_archive.start_inventory_archive()
 app.jinja_env.globals["display_location_code"] = database.display_location_code
 app.jinja_env.globals["location_zone_code"] = database.location_zone_code
 
