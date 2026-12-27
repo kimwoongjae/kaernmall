@@ -267,13 +267,42 @@ def api_chat_rooms():
     conn = database.get_connection()
     try:
         if request.method == "GET":
+            viewer = str(request.args.get("worker", ""))[:60]
+            try:
+                read_state = json.loads(str(request.args.get("read_state", "{}"))[:12000])
+            except (TypeError, ValueError):
+                read_state = {}
+            if not isinstance(read_state, dict):
+                read_state = {}
             rows = conn.execute(
                 "SELECT r.id, r.name, r.created_at, COUNT(m.id) AS message_count, "
                 "MAX(m.id) AS last_message_id FROM chat_rooms r "
                 "LEFT JOIN chat_messages m ON m.room_id = r.id "
                 "GROUP BY r.id ORDER BY COALESCE(MAX(m.id), r.id) DESC, r.id DESC"
             ).fetchall()
-            return jsonify({"success": True, "rooms": [dict(row) for row in rows]})
+            rooms = []
+            for row in rows:
+                room = dict(row)
+                try:
+                    stored_read_id = read_state.get(str(room["id"]))
+                    if stored_read_id is None:
+                        stored_read_id = room["last_message_id"] or 0
+                    last_read_id = max(0, int(stored_read_id))
+                except (TypeError, ValueError):
+                    last_read_id = max(0, int(room["last_message_id"] or 0))
+                if viewer:
+                    unread_count = conn.execute(
+                        "SELECT COUNT(*) FROM chat_messages WHERE room_id = ? AND id > ? AND worker <> ?",
+                        (room["id"], last_read_id, viewer),
+                    ).fetchone()[0]
+                else:
+                    unread_count = conn.execute(
+                        "SELECT COUNT(*) FROM chat_messages WHERE room_id = ? AND id > ?",
+                        (room["id"], last_read_id),
+                    ).fetchone()[0]
+                room["unread_count"] = unread_count
+                rooms.append(room)
+            return jsonify({"success": True, "rooms": rooms})
 
         payload = request.get_json(silent=True) or {}
         name = str(payload.get("name", "")).strip()[:80]

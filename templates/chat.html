@@ -205,6 +205,7 @@ let chatSending = false;
 let chatRooms = [];
 let activeChatRoomId = Number(localStorage.getItem('km_chat_room')) || 1;
 let pendingRoomReload = false;
+const chatReadStorageKey = 'km_chat_room_reads';
 let chatNotificationsEnabled = ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('km_chat_notifications') === '1');
 let chatAudioContext = null;
 
@@ -262,7 +263,31 @@ updateChatWorkerLabel();
 window.addEventListener('kaeru-worker-changed', updateChatWorkerLabel);
 window.addEventListener('storage', event => {
   if (event.key === 'km_worker') updateChatWorkerLabel();
+  if (event.key === chatReadStorageKey) refreshChatRooms().catch(() => {});
 });
+
+function getChatReadState() {
+  try {
+    const value = JSON.parse(localStorage.getItem(chatReadStorageKey) || '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch (_) { return {}; }
+}
+
+function markChatRoomRead(roomId, messageId) {
+  const reads = getChatReadState();
+  const key = String(roomId);
+  const previousRead = Number(reads[key]) || 0;
+  const nextRead = Math.max(previousRead, Number(messageId) || 0);
+  if (nextRead > previousRead) {
+    reads[key] = nextRead;
+    localStorage.setItem(chatReadStorageKey, JSON.stringify(reads));
+  }
+  const room = chatRooms.find(item => Number(item.id) === Number(roomId));
+  if (room && room.unread_count) {
+    room.unread_count = 0;
+    renderChatRooms();
+  }
+}
 
 function renderChatRooms() {
   chatRoomList.replaceChildren();
@@ -275,23 +300,72 @@ function renderChatRooms() {
     button.className = `btn btn-sm chat-room-chip ${Number(room.id) === activeChatRoomId ? 'btn-primary' : 'btn-outline-primary'}`;
     button.setAttribute('role', 'tab');
     button.setAttribute('aria-selected', String(Number(room.id) === activeChatRoomId));
-    button.textContent = room.name;
+    const name = document.createElement('span');
+    name.textContent = room.name;
+    button.appendChild(name);
+    const unread = Number(room.unread_count) || 0;
+    if (unread > 0 && Number(room.id) !== activeChatRoomId) {
+      const badge = document.createElement('span');
+      badge.className = 'badge rounded-pill text-bg-danger ms-2';
+      badge.textContent = unread > 99 ? '99+' : String(unread);
+      badge.setAttribute('aria-label', `읽지 않은 메시지 ${unread}개`);
+      button.appendChild(badge);
+    }
     button.title = room.name;
     button.addEventListener('click', () => selectChatRoom(Number(room.id)));
     chatRoomList.appendChild(button);
   }
 }
 
-async function loadChatRooms() {
-  const response = await fetch('/api/chat/rooms', { cache: 'no-store' });
+async function fetchChatRooms() {
+  const query = new URLSearchParams({
+    worker: getWorkerName(),
+    read_state: JSON.stringify(getChatReadState())
+  });
+  const response = await fetch(`/api/chat/rooms?${query}`, { cache: 'no-store' });
   const data = await response.json();
   if (!response.ok || !data.success) throw new Error(data.message || '채팅방 목록을 불러오지 못했습니다.');
-  chatRooms = data.rooms || [];
+  const rooms = data.rooms || [];
+  const reads = getChatReadState();
+  let changed = false;
+  for (const room of rooms) {
+    const key = String(room.id);
+    if (!Object.hasOwn(reads, key)) {
+      reads[key] = Number(room.last_message_id) || 0;
+      changed = true;
+    }
+  }
+  if (changed) localStorage.setItem(chatReadStorageKey, JSON.stringify(reads));
+  return rooms;
+}
+
+async function loadChatRooms() {
+  chatRooms = await fetchChatRooms();
   if (!chatRooms.length) throw new Error('채팅방이 없습니다. 방을 추가해주세요.');
   if (!chatRooms.some(room => Number(room.id) === activeChatRoomId)) activeChatRoomId = Number(chatRooms[0].id);
   localStorage.setItem('km_chat_room', String(activeChatRoomId));
   renderChatRooms();
   await loadSharedChat(true);
+}
+
+async function refreshChatRooms() {
+  const rooms = await fetchChatRooms();
+  if (!rooms.length) return;
+  const activeStillExists = rooms.some(room => Number(room.id) === activeChatRoomId);
+  chatRooms = rooms;
+  if (!activeStillExists) {
+    activeChatRoomId = Number(chatRooms[0].id);
+    localStorage.setItem('km_chat_room', String(activeChatRoomId));
+    chatLastId = 0;
+    chatFirstLoad = true;
+    chatMessages.replaceChildren();
+    pendingRoomReload = true;
+  }
+  renderChatRooms();
+  if (pendingRoomReload && !chatBusy) {
+    pendingRoomReload = false;
+    await loadSharedChat(true);
+  }
 }
 
 async function selectChatRoom(roomId) {
@@ -505,6 +579,7 @@ async function loadSharedChat(initial = false) {
         chatOlderReached = true;
       }
     }
+    markChatRoomRead(loadingRoomId, chatLastId);
     if (initial || nearBottom) chatMessages.scrollTop = chatMessages.scrollHeight;
     updateFloatingChatDate();
     updateChatJumpBottom();
@@ -588,6 +663,7 @@ document.getElementById('chatForm').addEventListener('submit', async event => {
       if (chatFirstLoad) { chatMessages.replaceChildren(); lastRenderedChatDate = ''; }
       appendChatItem(data.message);
       chatLastId = Math.max(chatLastId, data.message.id);
+      markChatRoomRead(activeChatRoomId, chatLastId);
       chatMessages.scrollTop = chatMessages.scrollHeight;
       updateChatJumpBottom();
     }
@@ -848,6 +924,9 @@ document.getElementById('kakaoImportFile').addEventListener('change', async even
 });
 
 loadChatRooms().catch(error => showChatNotice(error.message, true));
-setInterval(() => loadSharedChat(false), 2500);
+setInterval(() => {
+  refreshChatRooms().catch(() => {});
+  loadSharedChat(false);
+}, 2500);
 </script>
 {% endblock %}
