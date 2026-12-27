@@ -1,5 +1,6 @@
 """Browser voice calls, signaling and speech transcription for work chat."""
 import json
+import datetime
 import os
 import sqlite3
 import threading
@@ -32,7 +33,7 @@ def create_call_blueprint(account_id, api_token):
                         caller TEXT NOT NULL, callee TEXT NOT NULL,
                         caller_name TEXT NOT NULL, callee_name TEXT NOT NULL,
                         status TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
-                        summary_message_id INTEGER
+                        summary_message_id INTEGER, archive_path TEXT
                     );
                     CREATE TABLE IF NOT EXISTS voice_signals (
                         id INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL,
@@ -47,6 +48,9 @@ def create_call_blueprint(account_id, api_token):
                         UNIQUE(call_id, client_id, sequence)
                     );
                 """)
+                columns = {row['name'] for row in conn.execute('PRAGMA table_info(voice_calls)')}
+                if 'archive_path' not in columns:
+                    conn.execute('ALTER TABLE voice_calls ADD COLUMN archive_path TEXT')
         finally:
             conn.close()
 
@@ -78,39 +82,65 @@ def create_call_blueprint(account_id, api_token):
 
     def publish_finished(conn, now):
         calls = conn.execute(
-            "SELECT * FROM voice_calls WHERE status IN ('ended', 'declined', 'expired') "
+            "SELECT * FROM voice_calls WHERE status = 'ended' "
             "AND summary_message_id IS NULL AND updated < ?", (now - 20,),
         ).fetchall()
         for call in calls:
             conn.execute('BEGIN IMMEDIATE')
-            current = conn.execute('SELECT summary_message_id, updated FROM voice_calls WHERE id = ?', (call['id'],)).fetchone()
-            if current['summary_message_id'] or current['updated'] >= now - 20:
+            current = conn.execute('SELECT summary_message_id, archive_path, updated FROM voice_calls WHERE id = ?', (call['id'],)).fetchone()
+            if current['summary_message_id'] and current['archive_path']:
+                conn.rollback()
+                continue
+            if current['updated'] >= now - 20:
                 conn.rollback()
                 continue
             chunks = conn.execute(
                 "SELECT client_id, started, transcript, status FROM voice_chunks WHERE call_id = ? ORDER BY started, id",
                 (call['id'],),
             ).fetchall()
-            if not chunks or any(c['status'] in ('pending', 'processing') for c in chunks):
+            if any(c['status'] in ('pending', 'processing') for c in chunks):
                 conn.rollback()
                 continue
             names = {call['caller']: call['caller_name'], call['callee']: call['callee_name']}
             lines = [f"통화 기록 · {call['caller_name']} / {call['callee_name']}"]
             for chunk in chunks:
                 if chunk['transcript']:
-                    stamp = time.strftime('%H:%M:%S', time.localtime(chunk['started']))
+                    stamp = datetime.datetime.fromtimestamp(chunk['started'], database.APP_TIMEZONE).strftime('%H:%M:%S')
                     lines.append(f"[{stamp}] {names.get(chunk['client_id'], '작업자')}: {chunk['transcript']}")
                 elif chunk['status'] == 'failed':
                     lines.append(f"[{names.get(chunk['client_id'], '작업자')}] 일부 음성 변환 실패")
             if len(lines) == 1:
                 lines.append('인식된 음성이 없습니다.')
+            created = datetime.datetime.fromtimestamp(call['created'], database.APP_TIMEZONE)
+            transcript = (
+                f"통화일시: {created.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                f"발신자: {call['caller_name']}\n"
+                f"수신자: {call['callee_name']}\n"
+                f"상태: {call['status']}\n\n"
+                + '\n'.join(lines[1:]) + '\n'
+            )
+            stamp = created.strftime('%Y%m%d_%H%M%S')
+            caller_file = chat_archive.safe_room_name(call['caller_name'])
+            callee_file = chat_archive.safe_room_name(call['callee_name'])
+            relative = f"통화내역/{created.strftime('%Y-%m-%d')}/{stamp}_{caller_file}_{callee_file}_{call['id'][:8]}.txt"
+            archive_path = chat_archive.chat_root() / relative
             with conn:
-                cursor = conn.execute(
-                    "INSERT INTO chat_messages (worker, message, created_at, source, room_id) VALUES (?, ?, ?, 'call', ?)",
-                    ('통화 기록', '\n'.join(lines), database.local_now_str(), call['room_id']),
-                )
-                conn.execute("UPDATE voice_calls SET summary_message_id = ? WHERE id = ? AND summary_message_id IS NULL",
-                             (cursor.lastrowid, call['id']))
+                archive_path.parent.mkdir(parents=True, exist_ok=True)
+                temporary = archive_path.with_name('.' + archive_path.name + '.tmp')
+                try:
+                    temporary.write_text(transcript, encoding='utf-8-sig')
+                    os.replace(temporary, archive_path)
+                finally:
+                    temporary.unlink(missing_ok=True)
+                summary_id = current['summary_message_id']
+                if not summary_id:
+                    cursor = conn.execute(
+                        "INSERT INTO chat_messages (worker, message, created_at, source, room_id) VALUES (?, ?, ?, 'call', ?)",
+                        ('통화 기록', '\n'.join(lines), database.local_now_str(), call['room_id']),
+                    )
+                    summary_id = cursor.lastrowid
+                conn.execute("UPDATE voice_calls SET summary_message_id = ?, archive_path = ? WHERE id = ?",
+                             (summary_id, relative.replace('\\', '/'), call['id']))
             chat_archive.refresh_archive(call['room_id'])
 
     def process_audio():

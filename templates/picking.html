@@ -164,12 +164,33 @@ function checkPickingProductQr(rawValue) {
     const missing = numbers.filter(number => !listNumbers.has(number));
     matched.forEach(number => pickingScannedItems.add(number));
     renderPickingGroups();
-    if (matched.length && !missing.length) {
-        setPickingMessage(`목록에 있는 상품입니다: ${matched.join(', ')}`);
-    } else if (matched.length) {
-        setPickingMessage(`목록 일치 ${matched.join(', ')} / 목록에 없음 ${missing.join(', ')}`, true);
-    } else {
-        setPickingMessage(`피킹 목록에 없는 상품입니다: ${numbers.join(', ')}`, true);
+    showPickingQrResult(matched, missing);
+}
+
+function showPickingQrResult(matched, missing) {
+    const el = document.getElementById('pickingMessage');
+    el.replaceChildren();
+    el.className = 'small mt-2';
+    const title = document.createElement('span');
+    title.textContent = matched.length ? '피킹 목록 번호 ' : '피킹 목록 일치 번호 없음 ';
+    el.appendChild(title);
+    const addNumbers = (values, color) => {
+        values.forEach((number, index) => {
+            if (index) el.appendChild(document.createTextNode(', '));
+            const value = document.createElement('span');
+            value.textContent = number;
+            value.className = color === 'red' ? 'text-danger fw-bold' : 'text-dark fw-bold';
+            el.appendChild(value);
+        });
+    };
+    addNumbers(matched, 'black');
+    if (missing.length) {
+        if (matched.length) el.appendChild(document.createTextNode(' · 목록에 없는 번호 '));
+        else {
+            title.textContent = '피킹 목록에 없는 번호 ';
+            el.classList.add('text-danger');
+        }
+        addNumbers(missing, 'red');
     }
 }
 
