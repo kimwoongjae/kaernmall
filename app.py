@@ -285,7 +285,7 @@ def api_chat_rooms():
                 try:
                     stored_read_id = read_state.get(str(room["id"]))
                     if stored_read_id is None:
-                        stored_read_id = room["last_message_id"] or 0
+                        stored_read_id = 0 if read_state else (room["last_message_id"] or 0)
                     last_read_id = max(0, int(stored_read_id))
                 except (TypeError, ValueError):
                     last_read_id = max(0, int(room["last_message_id"] or 0))

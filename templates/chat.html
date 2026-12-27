@@ -330,11 +330,12 @@ async function fetchChatRooms() {
   if (!response.ok || !data.success) throw new Error(data.message || '채팅방 목록을 불러오지 못했습니다.');
   const rooms = data.rooms || [];
   const reads = getChatReadState();
+  const hasReadHistory = Object.keys(reads).length > 0;
   let changed = false;
   for (const room of rooms) {
     const key = String(room.id);
     if (!Object.prototype.hasOwnProperty.call(reads, key)) {
-      reads[key] = Number(room.last_message_id) || 0;
+      reads[key] = hasReadHistory ? 0 : (Number(room.last_message_id) || 0);
       changed = true;
     }
   }

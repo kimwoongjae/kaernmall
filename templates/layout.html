@@ -65,6 +65,17 @@
             font-size: 1.3rem;
             margin-bottom: 2px;
         }
+        .bottom-nav .nav-chat-badge {
+            position: absolute;
+            top: 3px;
+            left: calc(50% + 7px);
+            min-width: 1.25rem;
+            padding: .2rem .35rem;
+            border: 1px solid #fff;
+            font-size: .65rem;
+            line-height: 1;
+            pointer-events: none;
+        }
         .card {
             border-radius: 12px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.06);
@@ -112,13 +123,22 @@
             <i class="bi bi-qr-code-scan"></i>
             <span>QR 스캐너</span>
         </a>
+        <a href="/chat" class="{% if request.path.startswith('/chat') %}active{% endif %}" id="navChatLink">
+            <i class="bi bi-chat-dots"></i>
+            <span id="navChatBadge" class="badge rounded-pill text-bg-danger nav-chat-badge d-none" aria-live="polite"></span>
+            <span>업무 채팅</span>
+        </a>
+        <a href="/picking" class="{% if request.path.startswith('/picking') %}active{% endif %}">
+            <i class="bi bi-upc-scan"></i>
+            <span>피킹리스트</span>
+        </a>
         <a href="/inventory" class="{% if request.path == '/inventory' %}active{% endif %}">
             <i class="bi bi-list-check"></i>
             <span>재고 조회</span>
         </a>
-        <a href="/audit" class="{% if request.path == '/audit' %}active{% endif %}">
-            <i class="bi bi-clipboard2-check"></i>
-            <span>재고파악</span>
+        <a href="/assistant" class="{% if request.path.startswith('/assistant') %}active{% endif %}">
+            <i class="bi bi-stars"></i>
+            <span>AI 도우미</span>
         </a>
         <a href="/outbound-ready" class="{% if request.path == '/outbound-ready' %}active{% endif %}">
             <i class="bi bi-box-arrow-up"></i>
@@ -128,21 +148,13 @@
             <i class="bi bi-globe-asia-australia"></i>
             <span>현재상태업로드</span>
         </a>
-        <a href="/picking" class="{% if request.path.startswith('/picking') %}active{% endif %}">
-            <i class="bi bi-upc-scan"></i>
-            <span>피킹리스트</span>
+        <a href="/audit" class="{% if request.path == '/audit' %}active{% endif %}">
+            <i class="bi bi-clipboard2-check"></i>
+            <span>재고파악</span>
         </a>
         <a href="/locations" class="{% if request.path == '/locations' %}active{% endif %}">
             <i class="bi bi-grid-3x3-gap-fill"></i>
             <span>자리/QR 인쇄</span>
-        </a>
-        <a href="/assistant" class="{% if request.path.startswith('/assistant') %}active{% endif %}">
-            <i class="bi bi-stars"></i>
-            <span>AI 도우미</span>
-        </a>
-        <a href="/chat" class="{% if request.path.startswith('/chat') %}active{% endif %}">
-            <i class="bi bi-chat-dots"></i>
-            <span>업무 채팅</span>
         </a>
 
     </div>
@@ -200,6 +212,54 @@
         renderWorkerName();
         window.addEventListener('storage', event => {
             if (event.key === WORKER_STORAGE_KEY) renderWorkerName();
+        });
+
+        const NAV_CHAT_READ_KEY = 'km_chat_room_reads';
+        const navChatBadge = document.getElementById('navChatBadge');
+        let navChatLoading = false;
+        function getNavChatReads() {
+            try {
+                const reads = JSON.parse(localStorage.getItem(NAV_CHAT_READ_KEY) || '{}');
+                return reads && typeof reads === 'object' && !Array.isArray(reads) ? reads : {};
+            } catch (_) { return {}; }
+        }
+        async function updateNavChatBadge() {
+            if (navChatLoading) return;
+            navChatLoading = true;
+            try {
+                const query = new URLSearchParams({ read_state: JSON.stringify(getNavChatReads()) });
+                const response = await fetch(`/api/chat/rooms?${query}`, { cache: 'no-store' });
+                const data = await response.json();
+                if (!response.ok || !data.success) return;
+                const reads = getNavChatReads();
+                const hasReadHistory = Object.keys(reads).length > 0;
+                let changed = false;
+                let unread = 0;
+                for (const room of data.rooms || []) {
+                    const key = String(room.id);
+                    if (!Object.prototype.hasOwnProperty.call(reads, key)) {
+                        reads[key] = hasReadHistory ? 0 : (Number(room.last_message_id) || 0);
+                        changed = true;
+                        if (hasReadHistory) unread += Number(room.unread_count) || 0;
+                    } else {
+                        unread += Number(room.unread_count) || 0;
+                    }
+                }
+                if (changed) localStorage.setItem(NAV_CHAT_READ_KEY, JSON.stringify(reads));
+                navChatBadge.textContent = String(unread);
+                navChatBadge.classList.toggle('d-none', unread === 0);
+                navChatBadge.setAttribute('aria-label', `읽지 않은 메시지 ${unread}개`);
+            } catch (_) {
+                // Keep the last displayed count while the server is unavailable.
+            } finally { navChatLoading = false; }
+        }
+        updateNavChatBadge();
+        setInterval(() => { if (!document.hidden) updateNavChatBadge(); }, 2500);
+        window.addEventListener('storage', event => {
+            if (event.key === NAV_CHAT_READ_KEY) updateNavChatBadge();
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) updateNavChatBadge();
         });
     </script>
     {% block scripts %}{% endblock %}
