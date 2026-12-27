@@ -205,7 +205,7 @@ let chatGalleryIndex = 0;
 let chatGalleryTouchStartX = null;
 let chatSending = false;
 let chatRooms = [];
-let activeChatRoomId = Number(localStorage.getItem('km_chat_room')) || 1;
+let activeChatRoomId = Number(new URLSearchParams(location.search).get('room')) || Number(localStorage.getItem('km_chat_room')) || 1;
 let pendingRoomReload = false;
 const chatReadStorageKey = 'km_chat_room_reads';
 let chatNotificationsEnabled = ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('km_chat_notifications') === '1');
@@ -583,7 +583,7 @@ async function loadSharedChat(initial = false) {
         chatOlderReached = true;
       }
     }
-    markChatRoomRead(loadingRoomId, chatLastId);
+    if (!document.hidden && document.hasFocus()) markChatRoomRead(loadingRoomId, chatLastId);
     if (initial || nearBottom) chatMessages.scrollTop = chatMessages.scrollHeight;
     updateFloatingChatDate();
     updateChatJumpBottom();
@@ -886,12 +886,18 @@ function notifyNewChatMessage(item) {
     oscillator.connect(gain); gain.connect(chatAudioContext.destination);
     oscillator.start(); oscillator.stop(chatAudioContext.currentTime + 0.12);
   } catch (_) {}
-  if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-    const notice = new Notification(`${item.worker || '새 메시지'}의 채팅`, { body: item.message || '파일을 보냈습니다.', tag: `kaeru-chat-${item.id}` });
-    notice.onclick = () => { window.focus(); notice.close(); };
-  }
 }
+window.addEventListener('focus', () => {
+  if (!document.hidden) {
+    markChatRoomRead(activeChatRoomId, chatLastId);
+    loadSharedChat(false);
+  }
+});
 document.getElementById('chatNotificationEnable').addEventListener('click', async () => {
+  if (!window.isSecureContext) {
+    document.getElementById('chatNotificationStatus').textContent = 'HTTPS 주소에서 알림을 켤 수 있습니다.';
+    return;
+  }
   if (!('Notification' in window)) {
     document.getElementById('chatNotificationStatus').textContent = '이 브라우저는 알림을 지원하지 않습니다.';
     return;
@@ -905,6 +911,9 @@ document.getElementById('chatNotificationEnable').addEventListener('click', asyn
     try { chatAudioContext = new (window.AudioContext || window.webkitAudioContext)(); await chatAudioContext.resume(); } catch (_) {}
   }
 });
+if (chatNotificationsEnabled) {
+  document.getElementById('chatNotificationStatus').textContent = '이 기기에서 새 메시지 알림과 소리를 켰습니다.';
+}
 
 function showChatNotice(message, error = false) {
   const node = document.getElementById('chatNotice');

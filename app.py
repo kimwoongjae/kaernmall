@@ -241,6 +241,14 @@ def chat_page():
     return render_template("chat.html")
 
 
+@app.route("/chat-notifications-sw.js")
+def chat_notifications_worker():
+    response = send_file(Path(app.static_folder) / "chat-notifications-sw.js", mimetype="application/javascript")
+    response.headers["Service-Worker-Allowed"] = "/"
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.route("/api/chat/workers", methods=["GET", "POST"])
 def api_chat_workers():
     conn = database.get_connection()
@@ -715,7 +723,28 @@ def _assistant_chat_context(question):
     """Retrieve matching shared-chat messages for evidence-based AI answers."""
     conn = database.get_connection()
     try:
-        terms = list(dict.fromkeys(re.findall(r"(?<!\d)\d{4,10}(?!\d)", question)))
+        numbers = list(dict.fromkeys(re.findall(r"(?<!\d)\d{4,10}(?!\d)", str(question or ""))))[:20]
+        if numbers:
+            # A receipt or group number identifies the subject. Generic words
+            # such as '전체' must not pull unrelated chat into the answer.
+            clauses = " OR ".join("message LIKE ?" for _ in numbers)
+            candidates = conn.execute(
+                f"SELECT id, worker, message, created_at, source FROM chat_messages WHERE {clauses} ORDER BY id DESC",
+                [f"%{number}%" for number in numbers],
+            )
+            exact = re.compile(r"(?<!\d)(?:" + "|".join(map(re.escape, numbers)) + r")(?!\d)")
+            matches = []
+            for row in candidates:
+                if exact.search(str(row["message"] or "")):
+                    item = dict(row)
+                    item["message"] = str(item["message"] or "")[:900]
+                    matches.append(item)
+                    if len(matches) >= 20:
+                        break
+            matches.reverse()
+            return {"matched_count": len(matches), "messages": matches, "matched_messages": matches, "terms": numbers}
+
+        terms = []
         search_text = str(question or "").lower()
         for phrase in (
             "채팅내용", "채팅 내용", "대화내용", "대화 내용", "카카오톡", "채팅", "대화", "메시지", "메세지",

@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>{% block title %}카에루몰 창고 로케이션 시스템{% endblock %}</title>
+    <link id="siteFavicon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d6efd'/%3E%3Cpath d='M12 15h40v29H30l-12 9v-9h-6z' fill='white'/%3E%3C/svg%3E">
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
@@ -216,6 +217,81 @@
 
         const NAV_CHAT_READ_KEY = 'km_chat_room_reads';
         const navChatBadge = document.getElementById('navChatBadge');
+        const originalPageTitle = document.title;
+        const siteFavicon = document.getElementById('siteFavicon');
+        const originalFavicon = siteFavicon.href;
+        const CHAT_NOTICE_KEY = 'km_chat_notifications';
+        const CHAT_LATEST_KEY = 'km_chat_tab_latest';
+        const chatTabId = sessionStorage.getItem('km_chat_tab_id') ||
+            (window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`);
+        sessionStorage.setItem('km_chat_tab_id', chatTabId);
+        let chatNoticeWorker = null;
+        if ('serviceWorker' in navigator && window.isSecureContext) {
+            navigator.serviceWorker.register('/chat-notifications-sw.js')
+                .then(() => navigator.serviceWorker.ready)
+                .then(registration => { chatNoticeWorker = registration; })
+                .catch(() => {});
+        }
+        function updateChatTabIndicator(count) {
+            document.title = count ? `(${count}) ${originalPageTitle}` : originalPageTitle;
+            if (!count) { siteFavicon.href = originalFavicon; return; }
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+            ctx.fillStyle = '#0d6efd';
+            ctx.fillRect(0, 0, 64, 64);
+            ctx.fillStyle = '#fff';
+            ctx.beginPath(); ctx.moveTo(9, 17); ctx.lineTo(51, 17); ctx.lineTo(51, 42);
+            ctx.lineTo(27, 42); ctx.lineTo(16, 51); ctx.lineTo(16, 42); ctx.lineTo(9, 42); ctx.fill();
+            ctx.fillStyle = '#dc3545';
+            ctx.beginPath(); ctx.arc(47, 16, 16, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.font = `bold ${count > 99 ? 13 : 19}px sans-serif`;
+            ctx.fillText(count > 99 ? '99+' : String(count), 47, 17);
+            siteFavicon.href = canvas.toDataURL('image/png');
+        }
+        async function showChatDesktopNotice(room, previousId) {
+            if (!('Notification' in window) || Notification.permission !== 'granted' ||
+                localStorage.getItem(CHAT_NOTICE_KEY) !== '1' || !window.isSecureContext) return;
+            const noticeKey = `km_chat_notice_${room.id}`;
+            const latestId = Number(room.last_message_id) || 0;
+            if ((Number(localStorage.getItem(noticeKey)) || 0) >= latestId) return;
+            localStorage.setItem(noticeKey, String(latestId));
+            let body = '새 메시지가 도착했습니다.';
+            try {
+                const response = await fetch(`/api/chat/messages?room_id=${room.id}&after=${previousId}`, { cache: 'no-store' });
+                const data = await response.json();
+                const message = data.messages?.[data.messages.length - 1];
+                if (message) body = `${message.worker || '작업자'} · ${message.message || '첨부 파일'}`.slice(0, 180);
+            } catch (_) {}
+            const title = `업무 채팅 · ${room.name}`;
+            const options = { body, tag: `kaeru-room-${room.id}`, data: { roomId: room.id } };
+            try {
+                if (chatNoticeWorker) await chatNoticeWorker.showNotification(title, options);
+                else {
+                    const notice = new Notification(title, options);
+                    notice.onclick = () => { window.focus(); location.href = `/chat?room=${room.id}`; notice.close(); };
+                }
+            } catch (_) { localStorage.removeItem(noticeKey); }
+        }
+        function handleChatTabUpdates(rooms) {
+            let previous = null;
+            try { previous = JSON.parse(sessionStorage.getItem(CHAT_LATEST_KEY) || 'null'); } catch (_) {}
+            const latest = {};
+            const focused = !document.hidden && document.hasFocus();
+            if (focused) localStorage.setItem('km_chat_last_focus', JSON.stringify({ id: chatTabId, at: Date.now() }));
+            let lastFocus = {};
+            try { lastFocus = JSON.parse(localStorage.getItem('km_chat_last_focus') || '{}'); } catch (_) {}
+            const anotherTabFocused = !focused && lastFocus.id !== chatTabId && Date.now() - (lastFocus.at || 0) < 8000;
+            for (const room of rooms) {
+                const id = Number(room.last_message_id) || 0;
+                latest[String(room.id)] = id;
+                const old = previous ? Number(previous[String(room.id)]) || 0 : id;
+                if (id > old && !focused && !anotherTabFocused) showChatDesktopNotice(room, old);
+            }
+            sessionStorage.setItem(CHAT_LATEST_KEY, JSON.stringify(latest));
+        }
         let navChatLoading = false;
         function getNavChatReads() {
             try {
@@ -231,6 +307,7 @@
                 const response = await fetch(`/api/chat/rooms?${query}`, { cache: 'no-store' });
                 const data = await response.json();
                 if (!response.ok || !data.success) return;
+                handleChatTabUpdates(data.rooms || []);
                 const reads = getNavChatReads();
                 const hasReadHistory = Object.keys(reads).length > 0;
                 let changed = false;
@@ -249,12 +326,14 @@
                 navChatBadge.textContent = String(unread);
                 navChatBadge.classList.toggle('d-none', unread === 0);
                 navChatBadge.setAttribute('aria-label', `읽지 않은 메시지 ${unread}개`);
+                updateChatTabIndicator(unread);
             } catch (_) {
                 // Keep the last displayed count while the server is unavailable.
             } finally { navChatLoading = false; }
         }
         updateNavChatBadge();
-        setInterval(() => { if (!document.hidden) updateNavChatBadge(); }, 2500);
+        setInterval(updateNavChatBadge, 5000);
+        window.addEventListener('focus', updateNavChatBadge);
         window.addEventListener('storage', event => {
             if (event.key === NAV_CHAT_READ_KEY) updateNavChatBadge();
         });
