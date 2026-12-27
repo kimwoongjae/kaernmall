@@ -46,7 +46,7 @@ def _shipping_status(content):
     return result
 
 
-def export_inventory():
+def export_inventory(label=""):
     """Export all statuses without applying the web page's default filters."""
     conn = database.get_connection()
     try:
@@ -73,7 +73,7 @@ def export_inventory():
     root = chat_archive.chat_root() / "재고조회"
     root.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now(database.APP_TIMEZONE).strftime("%Y-%m-%d_%H%M%S")
-    name = stamp + "_" + uuid.uuid4().hex[:8]
+    name = (label + "_" if label else "") + stamp + "_" + uuid.uuid4().hex[:8]
     temporary = root / ("." + name + ".tmp")
     temporary.mkdir()
     _write_csv(temporary / "재고조회.csv", fields, items)

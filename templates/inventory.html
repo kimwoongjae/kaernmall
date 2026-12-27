@@ -68,6 +68,10 @@
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h5 class="mb-0 fw-bold"><i class="bi bi-search text-primary me-1"></i> 창고 재고 및 위치 검색</h5>
         <div class="d-flex gap-2 align-items-center">
+            <button id="inventoryRestoreSelect" class="btn btn-sm btn-outline-primary" type="button">
+                <i class="bi bi-upload me-1"></i>백업파일 업로드
+            </button>
+            <input id="inventoryRestoreFiles" type="file" class="d-none" multiple accept=".jsonl,.csv,.txt">
             <span class="badge bg-success" id="backupStatusBadge" title="브라우저 영구 보존 상태"><i class="bi bi-shield-check me-1"></i>자동 보존 작동중</span>
             <span class="badge bg-primary fs-6" id="totalCountBadge">0건</span>
         </div>
@@ -105,6 +109,27 @@
         </div>
         <div class="col-12 col-md-2 d-grid gap-1">
             <button class="btn btn-primary fw-bold" onclick="loadInventory()"><i class="bi bi-arrow-repeat me-1"></i> 조회</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="inventoryRestoreModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">재고 백업 복원 확인</h5>
+                <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="닫기"></button></div>
+            <div class="modal-body">
+                <div id="inventoryRestoreSummary" class="small mb-3" style="white-space:pre-wrap"></div>
+                <div class="form-check"><input id="restoreOverwrite" class="form-check-input" type="checkbox">
+                    <label class="form-check-label" for="restoreOverwrite">기존 접수번호의 정보도 백업 값으로 덮어쓰기</label></div>
+                <div class="form-check"><input id="restoreDeleted" class="form-check-input" type="checkbox">
+                    <label class="form-check-label" for="restoreDeleted">삭제 기록이 있는 접수번호도 복원</label></div>
+                <div class="form-check"><input id="restoreStatus" class="form-check-input" type="checkbox">
+                    <label class="form-check-label" for="restoreStatus">현재상태 업로드 원본 전체 교체</label></div>
+                <div class="small text-muted mt-2">복원 직전 현재 재고를 별도 백업합니다. 백업에 없는 현재 재고는 삭제하지 않습니다. 상태 이력은 중복 없이 추가합니다.</div>
+            </div>
+            <div class="modal-footer"><button class="btn btn-secondary" type="button" data-bs-dismiss="modal">취소</button>
+                <button id="inventoryRestoreApply" class="btn btn-primary" type="button">복원 실행</button></div>
         </div>
     </div>
 </div>
@@ -1024,5 +1049,66 @@
         })
         .catch(err => alert("이동 통신 오류: " + err));
     }
+    (() => {
+        const select = document.getElementById('inventoryRestoreSelect');
+        const input = document.getElementById('inventoryRestoreFiles');
+        const modalEl = document.getElementById('inventoryRestoreModal');
+        const summary = document.getElementById('inventoryRestoreSummary');
+        const applyButton = document.getElementById('inventoryRestoreApply');
+        const overwrite = document.getElementById('restoreOverwrite');
+        const deleted = document.getElementById('restoreDeleted');
+        const status = document.getElementById('restoreStatus');
+        let files = [], version = 0;
+        async function send(apply) {
+            const form = new FormData();
+            files.forEach(file => form.append('files', file));
+            form.append('apply', apply ? '1' : '0');
+            form.append('overwrite', overwrite.checked ? '1' : '0');
+            form.append('restore_deleted', deleted.checked ? '1' : '0');
+            form.append('replace_status', status.checked ? '1' : '0');
+            const response = await fetch('/api/inventory/restore', {method: 'POST', body: form});
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.message || '복원 요청에 실패했습니다.');
+            return data;
+        }
+        async function preview() {
+            const requestVersion = ++version;
+            applyButton.disabled = true;
+            summary.textContent = '백업 파일 확인 중...';
+            try {
+                const data = await send(false);
+                if (requestVersion !== version) return;
+                const c = data.counts;
+                summary.textContent = `백업 재고 ${data.item_count}건, 상태 이력 ${data.history_count}건\n추가 ${c.inserted}건 · 수정 ${c.updated}건 · 기존 유지 ${c.skipped}건\n삭제 기록으로 제외 ${c.deleted_skipped}건 · 이력 추가 ${c.history_added}건`;
+                status.disabled = !data.has_status_file;
+                if (!data.has_status_file) status.checked = false;
+                applyButton.disabled = false;
+            } catch (error) {
+                if (requestVersion === version) summary.textContent = error.message;
+            }
+        }
+        select.addEventListener('click', () => input.click());
+        input.addEventListener('change', () => {
+            files = [...input.files];
+            input.value = '';
+            if (!files.length) return;
+            overwrite.checked = deleted.checked = false;
+            status.disabled = false; status.checked = true;
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            preview();
+        });
+        [overwrite, deleted, status].forEach(el => el.addEventListener('change', preview));
+        applyButton.addEventListener('click', async () => {
+            if (!confirm('표시된 내용으로 복원할까요? 선택한 덮어쓰기 및 현재상태 교체 옵션이 적용됩니다.')) return;
+            applyButton.disabled = true;
+            try {
+                const data = await send(true);
+                bootstrap.Modal.getInstance(modalEl).hide();
+                const c = data.counts;
+                alert(`복원 완료 · 추가 ${c.inserted}건, 수정 ${c.updated}건, 유지 ${c.skipped}건, 삭제 기록 제외 ${c.deleted_skipped}건, 이력 추가 ${c.history_added}건`);
+                loadInventory();
+            } catch (error) { alert(error.message); applyButton.disabled = false; }
+        });
+    })();
 </script>
 {% endblock %}

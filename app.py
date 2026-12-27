@@ -23,6 +23,7 @@ from openpyxl import Workbook, load_workbook
 import database
 import chat_archive
 import inventory_archive
+import inventory_restore
 
 app = Flask(__name__)
 database.init_db()
@@ -3295,6 +3296,31 @@ def api_item_update():
     except Exception as e:
         conn.close()
         return jsonify({"success": False, "message": f"수정 오류: {str(e)}"}), 500
+
+@app.route("/api/inventory/restore", methods=["POST"])
+def api_inventory_restore():
+    files = [file for file in request.files.getlist("files") if file and file.filename]
+    if not files or len(files) > 4:
+        return jsonify(success=False, message="한 백업 폴더의 파일을 선택해주세요."), 400
+    try:
+        items, history, raw, raw_count = inventory_restore.read_backup(files)
+        apply = request.form.get("apply") == "1"
+        if apply:
+            inventory_archive.export_inventory("복원전")
+        counts = inventory_restore.restore_backup(
+            items, history, raw, raw_count, apply=apply,
+            overwrite=request.form.get("overwrite") == "1",
+            restore_deleted=request.form.get("restore_deleted") == "1",
+            replace_status=request.form.get("replace_status") == "1",
+        )
+        return jsonify(success=True, counts=counts, item_count=len(items), history_count=len(history),
+                       has_status_file=raw is not None, applied=apply)
+    except (ValueError, UnicodeError, csv.Error, TypeError) as exc:
+        return jsonify(success=False, message=f"백업 파일을 확인해주세요. {exc}"), 400
+    except Exception:
+        app.logger.exception("재고 백업 복원 실패")
+        return jsonify(success=False, message="복원에 실패했습니다. 서버 로그를 확인해주세요."), 500
+
 
 @app.route("/api/inventory/sync", methods=["POST"])
 def api_inventory_sync():
