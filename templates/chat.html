@@ -41,7 +41,9 @@
   #chatText { min-height:54px; max-height:140px; }
   .chat-attachment-panel { display:flex; align-items:center; gap:.45rem; }
   .chat-room-list { display:flex; flex-wrap:wrap; gap:.45rem; max-height:7rem; overflow:auto; }
-  .chat-room-chip { max-width:14rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chat-room-chip { display:inline-flex; align-items:center; min-width:0; max-width:14rem; white-space:nowrap; }
+  .chat-room-name { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .chat-room-chip .chat-unread-badge { display:inline-flex; align-items:center; justify-content:center; min-width:1.45rem; min-height:1.45rem; padding:.2rem .4rem; font-size:.78rem; font-weight:700; }
   .chat-room-current { display:flex; align-items:center; gap:.45rem; min-width:0; }
   .chat-composer { display:flex; flex:1 1 auto; min-width:0; align-items:end; gap:.5rem; }
   #chatPlus { display:none; }
@@ -53,8 +55,8 @@
     .chat-shell > .card:nth-child(2) { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; margin-bottom:0!important; padding:.5rem!important; }
     .chat-shell > .card:nth-child(2) > .position-relative { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
     #chatToolsPanel { max-height:25dvh; overflow-y:auto; }
-    .chat-room-list { flex-wrap:nowrap; max-height:none; overflow-x:auto; overflow-y:hidden; padding-bottom:.15rem; }
-    .chat-room-chip { flex:0 0 auto; max-width:11rem; }
+    .chat-room-list { flex-wrap:wrap; max-height:5.5rem; overflow-x:hidden; overflow-y:auto; align-content:flex-start; padding-bottom:.15rem; }
+    .chat-room-chip { flex:0 1 auto; max-width:100%; }
     .chat-line { max-width:94%; min-width:0; }
     .chat-bubble { max-width:100%; word-break:normal; overflow-wrap:anywhere; }
     #chatMessages, .chat-shell.chat-tools-closed #chatMessages { flex:1 1 auto; min-height:0; height:auto; }
@@ -301,12 +303,13 @@ function renderChatRooms() {
     button.setAttribute('role', 'tab');
     button.setAttribute('aria-selected', String(Number(room.id) === activeChatRoomId));
     const name = document.createElement('span');
+    name.className = 'chat-room-name';
     name.textContent = room.name;
     button.appendChild(name);
     const unread = Number(room.unread_count) || 0;
     if (unread > 0 && Number(room.id) !== activeChatRoomId) {
       const badge = document.createElement('span');
-      badge.className = 'badge rounded-pill text-bg-danger ms-2';
+      badge.className = 'badge rounded-pill text-bg-danger chat-unread-badge ms-2';
       badge.textContent = unread > 99 ? '99+' : String(unread);
       badge.setAttribute('aria-label', `읽지 않은 메시지 ${unread}개`);
       button.appendChild(badge);
@@ -330,7 +333,7 @@ async function fetchChatRooms() {
   let changed = false;
   for (const room of rooms) {
     const key = String(room.id);
-    if (!Object.hasOwn(reads, key)) {
+    if (!Object.prototype.hasOwnProperty.call(reads, key)) {
       reads[key] = Number(room.last_message_id) || 0;
       changed = true;
     }

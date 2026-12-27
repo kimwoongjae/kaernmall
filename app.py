@@ -267,7 +267,6 @@ def api_chat_rooms():
     conn = database.get_connection()
     try:
         if request.method == "GET":
-            viewer = str(request.args.get("worker", ""))[:60]
             try:
                 read_state = json.loads(str(request.args.get("read_state", "{}"))[:12000])
             except (TypeError, ValueError):
@@ -290,16 +289,10 @@ def api_chat_rooms():
                     last_read_id = max(0, int(stored_read_id))
                 except (TypeError, ValueError):
                     last_read_id = max(0, int(room["last_message_id"] or 0))
-                if viewer:
-                    unread_count = conn.execute(
-                        "SELECT COUNT(*) FROM chat_messages WHERE room_id = ? AND id > ? AND worker <> ?",
-                        (room["id"], last_read_id, viewer),
-                    ).fetchone()[0]
-                else:
-                    unread_count = conn.execute(
-                        "SELECT COUNT(*) FROM chat_messages WHERE room_id = ? AND id > ?",
-                        (room["id"], last_read_id),
-                    ).fetchone()[0]
+                unread_count = conn.execute(
+                    "SELECT COUNT(*) FROM chat_messages WHERE room_id = ? AND id > ?",
+                    (room["id"], last_read_id),
+                ).fetchone()[0]
                 room["unread_count"] = unread_count
                 rooms.append(room)
             return jsonify({"success": True, "rooms": rooms})
