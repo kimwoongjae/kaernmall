@@ -2112,7 +2112,38 @@ def api_outbound_ready():
             rows = conn.execute(
                 "SELECT group_number, updated_at, status FROM outbound_ready ORDER BY updated_at DESC, group_number"
             ).fetchall()
-            return jsonify({"items": [dict(row) for row in rows], "count": len(rows)})
+            upload = conn.execute(
+                "SELECT content, uploaded_at FROM international_shipping_upload WHERE id = 1"
+            ).fetchone()
+            status_by_group = {}
+            uploaded_at = ""
+            if upload:
+                uploaded_at = upload["uploaded_at"] or ""
+                try:
+                    parsed = csv.reader(
+                        io.StringIO(bytes(upload["content"]).decode("utf-8-sig"), newline=""),
+                        delimiter="\t", quotechar='"', strict=True,
+                    )
+                    headers = next(parsed, [])
+                    group_index = next((i for i, name in enumerate(headers) if name.strip() == "그룹"), None)
+                    status_index = next((i for i, name in enumerate(headers) if name.strip() == "상태"), None)
+                    if group_index is not None and status_index is not None:
+                        for line in parsed:
+                            if len(line) > max(group_index, status_index):
+                                group = line[group_index].strip()
+                                value = line[status_index].strip()
+                                if group and value:
+                                    values = status_by_group.setdefault(group, [])
+                                    if value not in values:
+                                        values.append(value)
+                except (UnicodeDecodeError, csv.Error):
+                    status_by_group = {}
+            items = []
+            for row in rows:
+                item = dict(row)
+                item["current_status"] = " / ".join(status_by_group.get(str(item["group_number"]), [])) or "미등록"
+                items.append(item)
+            return jsonify({"items": items, "count": len(items), "current_status_uploaded_at": uploaded_at})
 
         if request.method == "DELETE":
             data = request.get_json(silent=True) or {}
