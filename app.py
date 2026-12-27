@@ -1391,7 +1391,13 @@ def api_assistant_chat():
                 answer = "재고조회 DB와 업무 대화에서 해당 번호를 찾지 못했습니다."
         else:
             item_answers = []
+            group_details = {
+                str(group.get("group_number")): group
+                for group in context.get("outbound_matches", [])
+            }
+            shown_groups = set()
             for item in context["items"]:
+                item_groups = [str(value) for value in item.get("group_numbers", []) if str(value).strip()]
                 lines = [
                     f"접수번호 {item['item_number']}" + (
                         f" (유사도 {item['similarity']}%, 유사한 {item['matched_by']} 후보)"
@@ -1400,6 +1406,7 @@ def api_assistant_chat():
                     *([f"검색한 번호 {item['memo_search_number']}가 메모에서 발견됨"]
                       if item.get("matched_by") == "메모" else []),
                     f"고객명: {item.get('customer_name') or '미등록'}",
+                    f"그룹번호: {', '.join(item_groups) if item_groups else '현재상태 업로드에서 찾지 못함'}",
                     f"보관자리: {item.get('location_code') or '미등록'}",
                     f"재고 상태: {item.get('status') or '미등록'}",
                     f"현재 배송 상태: {item.get('current_shipping_status') or '현재상태업로드 자료에 없음'}",
@@ -1410,6 +1417,27 @@ def api_assistant_chat():
                     lines.append("진행 이력: " + " → ".join(
                         f"{entry['status']} ({entry['at']})" for entry in history
                     ))
+                for group_number in item_groups:
+                    if group_number in shown_groups:
+                        continue
+                    shown_groups.add(group_number)
+                    group = group_details.get(group_number)
+                    if not group:
+                        continue
+                    lines.append(
+                        f"그룹 {group_number} 정보: 출고대기 상태 {group.get('status') or '목록에 없음'} / "
+                        f"그룹 상품 {len(group.get('item_numbers', []))}건"
+                    )
+                    for member in group.get("inventory_items", []):
+                        if str(member.get("item_number")) == str(item.get("item_number")):
+                            continue
+                        lines.append(
+                            f"같은 그룹 접수번호 {member.get('item_number')} / "
+                            f"고객 {member.get('customer_name') or '미등록'} / "
+                            f"보관자리 {member.get('location_code') or '미등록'} / "
+                            f"재고상태 {member.get('status') or '미등록'} / "
+                            f"배송상태 {member.get('current_shipping_status') or '업로드 자료에 없음'}"
+                        )
                 lines.extend(_assistant_related_shipping_lines(item))
                 item_answers.append("\n".join(lines))
             answer = "\n\n".join(item_answers)
@@ -1455,6 +1483,7 @@ def api_assistant_chat():
                 f"{item.get('matched_by', '검색어')} 유사 후보 {item.get('similarity', 0)}%\n"
                 f"접수번호: {item.get('item_number') or '미등록'}\n"
                 f"고객명: {item.get('customer_name') or '미등록'}\n"
+                f"그룹번호: {', '.join(item.get('group_numbers', [])) or '현재상태 업로드에서 찾지 못함'}\n"
                 f"보관자리: {item.get('location_code') or '미등록'}\n"
                 f"재고 상태: {item.get('status') or '미등록'}\n"
                 f"현재 배송 상태: {item.get('current_shipping_status') or '현재상태업로드 자료에 없음'}\n"
@@ -1506,6 +1535,7 @@ def api_assistant_chat():
         answer = "\n\n".join(
             f"접수번호: {item.get('item_number') or '미등록'}\n"
             f"고객명: {item.get('customer_name') or '미등록'}\n"
+            f"그룹번호: {', '.join(item.get('group_numbers', [])) or '현재상태 업로드에서 찾지 못함'}\n"
             f"보관자리: {item.get('location_code') or '미등록'}\n"
             f"현재 배송 상태: {item.get('current_shipping_status') or '현재상태업로드 자료에 없음'}\n"
             f"메모: {item.get('memo') or '-'}"
