@@ -217,6 +217,7 @@ let chatGalleryIndex = 0;
 let chatGalleryTouchStartX = null;
 let chatSending = false;
 let chatRooms = [];
+let pastedChatFiles = [];
 let activeChatRoomId = Number(new URLSearchParams(location.search).get('room')) || Number(localStorage.getItem('km_chat_room')) || 1;
 let pendingRoomReload = false;
 const chatReadStorageKey = 'km_chat_room_reads';
@@ -654,7 +655,7 @@ document.getElementById('chatForm').addEventListener('submit', async event => {
   event.preventDefault();
   if (chatSending) return;
   const message = chatText.value.trim();
-  const files = [...document.getElementById('chatFiles').files, ...document.getElementById('chatCamera').files];
+  const files = [...document.getElementById('chatFiles').files, ...document.getElementById('chatCamera').files, ...pastedChatFiles];
   if (!message && !files.length) return;
   const form = new FormData();
   form.append('worker', getWorkerName());
@@ -689,6 +690,7 @@ document.getElementById('chatForm').addEventListener('submit', async event => {
     document.getElementById('chatReplyText').textContent = '';
     document.getElementById('chatFiles').value = '';
     document.getElementById('chatCamera').value = '';
+    pastedChatFiles = [];
     document.getElementById('chatFileNames').textContent = '';
     document.getElementById('chatAttachmentPanel').classList.remove('is-open');
     document.getElementById('chatPlus').setAttribute('aria-expanded', 'false');
@@ -706,6 +708,21 @@ chatText.addEventListener('keydown', event => {
     event.preventDefault(); document.getElementById('chatForm').requestSubmit();
   }
 });
+chatText.addEventListener('paste', event => {
+  const items = [...(event.clipboardData?.items || [])];
+  const images = items.filter(item => item.kind === 'file' && item.type.startsWith('image/'))
+    .map(item => item.getAsFile()).filter(Boolean);
+  if (!images.length) return;
+  event.preventDefault();
+  const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
+  const additions = images.map((blob, index) => {
+    const extension = ({'image/jpeg':'jpg', 'image/png':'png', 'image/gif':'gif', 'image/webp':'webp', 'image/avif':'avif'})[blob.type] || 'png';
+    return new File([blob], `clipboard-image-${stamp}-${index + 1}.${extension}`, {type: blob.type || 'image/png'});
+  });
+  pastedChatFiles.push(...additions);
+  updateSelectedChatFiles();
+  showChatNotice(`클립보드 이미지 ${additions.length}개를 첨부했습니다. 전송을 누르면 채팅방에 올라갑니다.`);
+});
 document.getElementById('chatPlus').addEventListener('click', () => {
   const panel = document.getElementById('chatAttachmentPanel');
   const expanded = !panel.classList.contains('is-open');
@@ -714,7 +731,7 @@ document.getElementById('chatPlus').addEventListener('click', () => {
   document.getElementById('chatPlus').innerHTML = `<i class="bi bi-${expanded ? 'x-lg' : 'plus-lg'} fs-5"></i>`;
 });
 function updateSelectedChatFiles() {
-  const files = [...document.getElementById('chatFiles').files, ...document.getElementById('chatCamera').files];
+  const files = [...document.getElementById('chatFiles').files, ...document.getElementById('chatCamera').files, ...pastedChatFiles];
   document.getElementById('chatFileNames').textContent = files.map(file => file.name).join(' · ');
 }
 document.getElementById('chatFiles').addEventListener('change', updateSelectedChatFiles);
