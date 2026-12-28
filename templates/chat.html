@@ -25,6 +25,8 @@
   #chatImageModal .modal-content { height:100dvh; border:0; border-radius:0; background:#101114; color:#fff; }
   #chatImageModal .chat-image-stage { position:relative; display:grid; place-items:center; width:100%; height:100%; min-height:0; overflow:hidden; }
   #chatImageLarge { display:block; width:100%; height:100%; min-width:0; min-height:0; max-width:100%; max-height:100%; object-fit:contain; user-select:none; -webkit-user-drag:none; }
+  #chatImageModal .chat-image-stage.is-original { display:block; overflow:auto; }
+  #chatImageModal .is-original #chatImageLarge { width:auto; height:auto; max-width:none; max-height:none; margin:auto; }
   #chatImageModal .chat-image-overlay { position:absolute; z-index:2; display:flex; align-items:center; gap:.55rem; }
   #chatImageModal .chat-image-top { top:max(1rem, env(safe-area-inset-top)); left:1rem; right:1rem; justify-content:space-between; pointer-events:none; }
   #chatImageModal .chat-image-top > * { pointer-events:auto; }
@@ -181,6 +183,7 @@
               <div id="chatImageCount" class="small d-inline-block"></div>
             </div>
             <div class="chat-image-actions">
+              <button id="chatImageOriginal" type="button" class="chat-image-control" aria-label="원본 크기 보기" title="원본 크기 보기">1:1</button>
               <a id="chatImageDownload" class="chat-image-control" download aria-label="사진 다운로드" title="다운로드"><i class="bi bi-download fs-5"></i></a>
               <button type="button" class="chat-image-control" data-bs-dismiss="modal" aria-label="닫기" title="닫기"><i class="bi bi-x-lg fs-5"></i></button>
             </div>
@@ -710,13 +713,16 @@ chatText.addEventListener('keydown', event => {
 });
 chatText.addEventListener('paste', event => {
   const items = [...(event.clipboardData?.items || [])];
-  const images = items.filter(item => item.kind === 'file' && item.type.startsWith('image/'))
+  const itemImages = items.filter(item => item.kind === 'file' && item.type.startsWith('image/'))
     .map(item => item.getAsFile()).filter(Boolean);
+  const images = itemImages.length ? itemImages : [...(event.clipboardData?.files || [])]
+    .filter(file => file.type.startsWith('image/'));
   if (!images.length) return;
   event.preventDefault();
   const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
   const additions = images.map((blob, index) => {
     const extension = ({'image/jpeg':'jpg', 'image/png':'png', 'image/gif':'gif', 'image/webp':'webp', 'image/avif':'avif'})[blob.type] || 'png';
+    // 클립보드가 제공한 파일 바이트를 그대로 전송합니다. 캔버스 변환이나 재인코딩을 하지 않습니다.
     return new File([blob], `clipboard-image-${stamp}-${index + 1}.${extension}`, {type: blob.type || 'image/png'});
   });
   pastedChatFiles.push(...additions);
@@ -794,6 +800,7 @@ chatMessages.addEventListener('click', event => {
 
 function showChatGalleryImage(index) {
   if (!chatGalleryButtons.length) return;
+  setChatOriginalSize(false);
   chatGalleryIndex = (index + chatGalleryButtons.length) % chatGalleryButtons.length;
   const button = chatGalleryButtons[chatGalleryIndex];
   document.getElementById('chatImageLarge').src = button.dataset.previewUrl;
@@ -803,6 +810,17 @@ function showChatGalleryImage(index) {
   document.getElementById('chatImageTitle').textContent = button.dataset.filename || '사진 미리보기';
   document.getElementById('chatImageCount').textContent = `${chatGalleryIndex + 1} / ${chatGalleryButtons.length}`;
 }
+function setChatOriginalSize(enabled) {
+  const stage = document.querySelector('#chatImageModal .chat-image-stage');
+  stage.classList.toggle('is-original', enabled);
+  stage.scrollTo(0, 0);
+  const control = document.getElementById('chatImageOriginal');
+  control.textContent = enabled ? '맞춤' : '1:1';
+  control.setAttribute('aria-pressed', String(enabled));
+}
+document.getElementById('chatImageOriginal').addEventListener('click', () => {
+  setChatOriginalSize(!document.querySelector('#chatImageModal .chat-image-stage').classList.contains('is-original'));
+});
 document.getElementById('chatImagePrevious').addEventListener('click', () => showChatGalleryImage(chatGalleryIndex - 1));
 document.getElementById('chatImageNext').addEventListener('click', () => showChatGalleryImage(chatGalleryIndex + 1));
 const largeChatImage = document.getElementById('chatImageLarge');
