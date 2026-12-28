@@ -72,6 +72,37 @@ let loadedPickingWorker = '';
 let pickingRenderSignature = '';
 let pickingRenderVersion = 0;
 let pickingScannedItems = new Set();
+let pickingAudioContext = null;
+
+function playPickingScanSound(foundInList) {
+    try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        if (!pickingAudioContext) pickingAudioContext = new AudioContextClass();
+        if (pickingAudioContext.state === 'suspended') pickingAudioContext.resume();
+        const now = pickingAudioContext.currentTime;
+        const playTone = (start, frequency, duration, endFrequency = frequency) => {
+            const oscillator = pickingAudioContext.createOscillator();
+            const gain = pickingAudioContext.createGain();
+            oscillator.type = foundInList ? 'sine' : 'square';
+            oscillator.frequency.setValueAtTime(frequency, start);
+            if (endFrequency !== frequency) oscillator.frequency.linearRampToValueAtTime(endFrequency, start + duration);
+            gain.gain.setValueAtTime(0.0001, start);
+            gain.gain.exponentialRampToValueAtTime(foundInList ? 0.2 : 0.16, start + 0.012);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+            oscillator.connect(gain);
+            gain.connect(pickingAudioContext.destination);
+            oscillator.start(start);
+            oscillator.stop(start + duration + 0.01);
+        };
+        if (foundInList) {
+            playTone(now, 740, 0.11);
+            playTone(now + 0.12, 988, 0.15);
+        } else {
+            playTone(now, 280, 0.24, 145);
+        }
+    } catch (_) { /* Audio is optional when the browser blocks playback. */ }
+}
 
 async function togglePickingCamera() {
     if (pickingScanner) { await stopPickingCamera(); return; }
@@ -152,6 +183,7 @@ function checkPickingProductQr(rawValue) {
         .filter(line => !/\b20\d{2}[./-]\d{1,2}[./-]\d{1,2}\b/.test(line))
         .flatMap(line => line.match(/(?<!\d)\d{4,10}(?!\d)/g) || []))];
     if (!numbers.length) {
+        playPickingScanSound(false);
         setPickingMessage('상품 QR에서 고유번호를 찾지 못했습니다.', true);
         return;
     }
@@ -162,6 +194,7 @@ function checkPickingProductQr(rawValue) {
     });
     const matched = numbers.filter(number => listNumbers.has(number));
     const missing = numbers.filter(number => !listNumbers.has(number));
+    playPickingScanSound(matched.length > 0);
     matched.forEach(number => pickingScannedItems.add(number));
     renderPickingGroups();
     showPickingQrResult(numbers, matched, missing);
