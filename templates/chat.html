@@ -10,6 +10,12 @@
   .chat-line.other { align-self:flex-start; }
   .chat-meta { font-size:.78rem; color:#6c757d; margin:0 .35rem .2rem; }
   .chat-bubble { background:#fff; border:1px solid #e1e5e9; border-radius:1rem; padding:.65rem .85rem; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .chat-bubble a { color:#0d6efd; text-decoration:underline; }
+  #chatFileNames { display:flex; flex-wrap:wrap; gap:.35rem; }
+  .chat-pending-file { display:inline-flex; align-items:center; gap:.4rem; max-width:100%; padding:.2rem .45rem; border:1px solid #dee2e6; border-radius:.5rem; }
+  .chat-pending-file span { overflow-wrap:anywhere; min-width:0; }
+  .chat-pending-file button { flex:none; border:0; background:transparent; color:#6c757d; padding:.1rem .25rem; }
+  .chat-pending-file button:hover { color:#dc3545; }
   .chat-line.mine .chat-bubble { background:#dce9ff; border-color:#c7dcff; }
   .chat-attachment { display:block; margin-top:.4rem; }
   .chat-attachment img { max-height:280px; width:auto; object-fit:contain; border-radius:.7rem; }
@@ -485,7 +491,7 @@ function renderChatMessage(item) {
   if (item.message) {
     const bubble = document.createElement('div');
     bubble.className = 'chat-bubble';
-    bubble.textContent = item.message;
+    appendChatLinkedText(bubble, item.message);
     line.appendChild(bubble);
   }
   for (const attachment of item.attachments || []) {
@@ -736,9 +742,57 @@ document.getElementById('chatPlus').addEventListener('click', () => {
   document.getElementById('chatPlus').setAttribute('aria-expanded', String(expanded));
   document.getElementById('chatPlus').innerHTML = `<i class="bi bi-${expanded ? 'x-lg' : 'plus-lg'} fs-5"></i>`;
 });
+function appendChatLinkedText(element, text) {
+  const pattern = /https?:\/\/[^\s<>"']+/gi;
+  let position = 0;
+  for (const match of text.matchAll(pattern)) {
+    let url = match[0];
+    while (/[.,!?;:。，！？]$/.test(url) || (url.endsWith(')') && (url.match(/\)/g) || []).length > (url.match(/\(/g) || []).length)) {
+      url = url.slice(0, -1);
+    }
+    element.append(document.createTextNode(text.slice(position, match.index)));
+    const link = document.createElement('a');
+    link.href = url;
+    link.textContent = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    element.append(link, document.createTextNode(match[0].slice(url.length)));
+    position = match.index + match[0].length;
+  }
+  element.append(document.createTextNode(text.slice(position)));
+}
 function updateSelectedChatFiles() {
-  const files = [...document.getElementById('chatFiles').files, ...document.getElementById('chatCamera').files, ...pastedChatFiles];
-  document.getElementById('chatFileNames').textContent = files.map(file => file.name).join(' · ');
+  const container = document.getElementById('chatFileNames');
+  container.replaceChildren();
+  const groups = [
+    {files: [...document.getElementById('chatFiles').files], input: document.getElementById('chatFiles')},
+    {files: [...document.getElementById('chatCamera').files], input: document.getElementById('chatCamera')},
+    {files: pastedChatFiles}
+  ];
+  for (const group of groups) group.files.forEach((file, index) => {
+    const chip = document.createElement('div');
+    chip.className = 'chat-pending-file';
+    const name = document.createElement('span');
+    name.textContent = file.name;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.title = '첨부 취소';
+    remove.setAttribute('aria-label', `${file.name} 첨부 취소`);
+    remove.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
+    remove.addEventListener('click', () => {
+      if (chatSending) return;
+      if (group.input) {
+        const remaining = new DataTransfer();
+        [...group.input.files].filter((_, i) => i !== index).forEach(f => remaining.items.add(f));
+        group.input.files = remaining.files;
+      } else {
+        pastedChatFiles.splice(index, 1);
+      }
+      updateSelectedChatFiles();
+    });
+    chip.append(name, remove);
+    container.append(chip);
+  });
 }
 document.getElementById('chatFiles').addEventListener('change', updateSelectedChatFiles);
 document.getElementById('chatCamera').addEventListener('change', updateSelectedChatFiles);
