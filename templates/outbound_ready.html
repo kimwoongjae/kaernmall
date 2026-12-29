@@ -39,6 +39,11 @@
           <option value="전체">상태 전체</option><option value="보관">보관</option><option value="출고완료">출고완료</option>
         </select>
       </div>
+      <div class="col-12 col-md-3">
+        <select id="outboundCurrentStatusFilter" class="form-select" aria-label="현재상태 필터">
+          <option value="">현재상태 전체</option>
+        </select>
+      </div>
       <div class="col d-flex align-items-center gap-2">
         <div class="form-check mb-0"><input class="form-check-input" id="outboundSelectAll" type="checkbox"><label class="form-check-label fw-bold" for="outboundSelectAll">전체 선택</label></div>
         <span id="outboundSelectedCount" class="small text-muted">선택 0개</span>
@@ -69,6 +74,7 @@ async function loadOutboundReady() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || '목록 조회 실패');
     outboundItems = data.items || [];
+    updateOutboundCurrentStatusOptions();
     for (const group of [...selectedOutboundGroups]) {
       if (!outboundItems.some(item => item.group_number === group)) selectedOutboundGroups.delete(group);
     }
@@ -78,13 +84,28 @@ async function loadOutboundReady() {
     body.innerHTML = `<tr><td colspan="5" class="text-center text-danger py-4">${error.message}</td></tr>`;
   } finally { outboundLoading = false; }
 }
+function outboundCurrentStatuses(item) {
+  return (item.current_status || '미등록').split(' / ').map(value => value.trim()).filter(Boolean);
+}
+function updateOutboundCurrentStatusOptions() {
+  const select = document.getElementById('outboundCurrentStatusFilter');
+  const previous = select.value;
+  const statuses = [...new Set(outboundItems.flatMap(outboundCurrentStatuses))].sort((a, b) => a.localeCompare(b, 'ko'));
+  select.replaceChildren(new Option('현재상태 전체', ''), ...statuses.map(status => new Option(status, status)));
+  select.value = statuses.includes(previous) ? previous : '';
+}
+function visibleOutboundItems() {
+  const query = document.getElementById('outboundSearch').value.trim().toLowerCase();
+  const status = document.getElementById('outboundStatusFilter').value;
+  const current = document.getElementById('outboundCurrentStatusFilter').value;
+  return outboundItems.filter(item =>
+    (!query || String(item.group_number).toLowerCase().includes(query)) &&
+    (status === '전체' || (item.status || '보관') === status) &&
+    (!current || outboundCurrentStatuses(item).includes(current)));
+}
 function renderOutboundRows() {
     const body = document.getElementById('outboundRows');
-    const query = document.getElementById('outboundSearch').value.trim().toLowerCase();
-    const status = document.getElementById('outboundStatusFilter').value;
-    const visibleItems = outboundItems.filter(item =>
-      (!query || String(item.group_number).toLowerCase().includes(query)) &&
-      (status === '전체' || (item.status || '보관') === status));
+    const visibleItems = visibleOutboundItems();
     if (!visibleItems.length) {
       body.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-4">${outboundItems.length ? '검색 결과가 없습니다.' : '출고대기 그룹번호가 없습니다.'}</td></tr>`;
       updateOutboundSelection(visibleItems);
@@ -149,11 +170,9 @@ async function deleteSelectedOutbound() {
 }
 document.getElementById('outboundSearch').addEventListener('input', renderOutboundRows);
 document.getElementById('outboundStatusFilter').addEventListener('change', renderOutboundRows);
+document.getElementById('outboundCurrentStatusFilter').addEventListener('change', renderOutboundRows);
 document.getElementById('outboundSelectAll').addEventListener('change', event => {
-  const query = document.getElementById('outboundSearch').value.trim().toLowerCase();
-  const status = document.getElementById('outboundStatusFilter').value;
-  const visible = outboundItems.filter(item => (!query || String(item.group_number).toLowerCase().includes(query)) &&
-    (status === '전체' || (item.status || '보관') === status));
+  const visible = visibleOutboundItems();
   visible.forEach(item => event.target.checked ? selectedOutboundGroups.add(item.group_number) : selectedOutboundGroups.delete(item.group_number));
   renderOutboundRows();
 });
