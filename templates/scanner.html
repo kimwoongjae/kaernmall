@@ -167,9 +167,13 @@
         <span class="fw-bold text-dark fs-6">
             <i class="bi bi-camera-fill text-primary me-1"></i> 카메라 스캔
         </span>
-        <button id="btnToggleCamera" class="btn btn-primary fw-bold px-3 py-1" onclick="toggleCamera()">
-            <i class="bi bi-play-circle-fill me-1"></i> 카메라 시작
-        </button>
+        <div class="d-flex gap-2 flex-wrap">
+            <button id="scanPhotoButton" type="button" class="btn btn-primary fw-bold" onclick="document.getElementById('scanPhoto').click()"><i class="bi bi-camera me-1"></i>카메라 시작</button>
+            <input id="scanPhoto" type="file" accept="image/*" capture="environment" class="d-none">
+            <button id="btnToggleCamera" type="button" class="btn btn-outline-primary" onclick="toggleCamera()">
+                <i class="bi bi-play-circle-fill me-1"></i> 실시간 스캔
+            </button>
+        </div>
     </div>
 
     <!-- 스캐너 뷰파인더 -->
@@ -233,6 +237,19 @@
     let pendingCustomer = '';
     // 스캔 모드: 'auto_reset' (건별 1:1 매칭 후 자동 장소 리셋), 'loc_keep' (동일 장소 연속입고)
     let scanMode = localStorage.getItem('km_scan_mode') || 'auto_reset';
+
+    document.getElementById('scanPhoto').addEventListener('change', async event => {
+        const file = event.target.files[0];
+        event.target.value = '';
+        if (!file || isProcessingScan) return;
+        isProcessingScan = true;
+        try {
+            const decoded = await scanWarehousePhoto(file, [Html5QrcodeSupportedFormats.QR_CODE]);
+            await sendScanData(decoded.decodedText);
+        } catch (error) {
+            alert(`사진에서 QR을 읽지 못했습니다. QR을 크게 찍어 다시 시도해주세요. ${error}`);
+        } finally { isProcessingScan = false; }
+    });
 
     function setScanMode(mode) {
         const changedMode = mode !== scanMode;
@@ -467,6 +484,7 @@
         startWarehouseScanner(html5QrCode, config, onScanSuccess)
             .then(() => {
                 isCameraRunning = true;
+                document.getElementById('scanPhotoButton').disabled = true;
                 document.getElementById('btnToggleCamera').innerHTML = '<i class="bi bi-stop-circle-fill me-1"></i> 정지';
                 document.getElementById('btnToggleCamera').className = 'btn btn-danger fw-bold px-3 py-1';
             })
@@ -513,8 +531,9 @@
             }
             restoreCameraReader();
             isCameraRunning = false;
-            button.innerHTML = '<i class="bi bi-play-circle-fill me-1"></i> 카메라 시작';
-            button.className = 'btn btn-primary fw-bold px-3 py-1';
+            button.innerHTML = '<i class="bi bi-play-circle-fill me-1"></i> 실시간 스캔';
+            button.className = 'btn btn-outline-primary';
+            document.getElementById('scanPhotoButton').disabled = false;
             button.disabled = false;
             cameraTransitioning = false;
         }
