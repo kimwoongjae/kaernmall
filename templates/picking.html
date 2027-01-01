@@ -24,10 +24,10 @@
         <input id="pickingPhoto" type="file" accept="image/*" capture="environment" class="d-none">
         <button class="btn btn-primary fw-bold" id="pickingCameraButton" type="button" onclick="togglePickingCamera()"><i class="bi bi-camera-video me-1"></i>카메라 시작</button>
         <button class="btn btn-outline-secondary" type="button" onclick="clearPickingList()"><i class="bi bi-trash me-1"></i>목록 비우기</button>
-        <button class="btn btn-outline-secondary" id="pickingControlsToggle" type="button" aria-expanded="true" aria-controls="pickingManualControls pickingSortControls"><i class="bi bi-chevron-up me-1"></i>입력·정렬 숨기기</button>
+        <button class="btn btn-outline-secondary" id="pickingControlsToggle" type="button" aria-expanded="false" aria-controls="pickingManualControls pickingSortControls"><i class="bi bi-chevron-down me-1"></i>입력·정렬 보이기</button>
     </div>
     <div id="pickingReader" class="mb-3" style="display:none"></div>
-    <div id="pickingManualControls" class="input-group">
+    <div id="pickingManualControls" class="input-group d-none">
         <span class="input-group-text"><i class="bi bi-upc"></i></span>
         <input id="manualGroupNumber" class="form-control" inputmode="numeric" placeholder="그룹번호 직접 입력" onkeydown="if(event.key==='Enter'){event.preventDefault();addPickingGroup(this.value)}">
         <button class="btn btn-outline-primary" type="button" onclick="addPickingGroup(document.getElementById('manualGroupNumber').value)">그룹 추가</button>
@@ -35,7 +35,7 @@
     <div id="pickingMessage" class="small text-muted mt-2">바코드를 스캔하거나 그룹번호를 입력하세요.</div>
 </div>
 
-<div id="pickingSortControls" class="card p-3 mb-3">
+<div id="pickingSortControls" class="card p-3 mb-3 d-none">
     <div class="row g-2 align-items-center">
         <div class="col-12 col-sm-auto fw-bold"><i class="bi bi-sort-down me-1"></i>목록 정렬</div>
         <div class="col-12 col-sm-5 col-md-4">
