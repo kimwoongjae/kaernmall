@@ -1,22 +1,6 @@
 // Browsers expose camera labels only after permission. Device labels vary by phone.
 const warehouseCameraKey = 'kaeru_main_camera_v1';
 
-// Decode a photo captured by the device camera using the same QR library.
-async function scanWarehousePhoto(file, formats) {
-    if (typeof Html5Qrcode === 'undefined') throw new Error('QR 인식기를 불러오지 못했습니다. 페이지를 새로고침해주세요.');
-    const host = document.createElement('div');
-    host.id = 'warehouse-photo-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-    host.style.cssText = 'position:fixed;left:-10000px;top:0;width:320px;';
-    document.body.appendChild(host);
-    let scanner;
-    try {
-        scanner = new Html5Qrcode(host.id, { formatsToSupport: formats });
-        return await scanner.scanFileV2(file, false);
-    } finally {
-        if (scanner) { try { scanner.clear(); } catch (_) {} }
-        host.remove();
-    }
-}
 
 async function warehouseCameraDevices() {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });

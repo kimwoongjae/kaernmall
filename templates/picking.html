@@ -3,8 +3,8 @@
 {% block head %}
 <script src="https://cdn.jsdelivr.net/npm/@taluks/html5-qrcode@2.4.0/html5-qrcode.min.js"></script>
 <style>
-    #pickingReader { width:100%; max-width:720px; margin:0 auto; overflow:hidden; border-radius:12px; background:#000; }
-    #pickingReader video { display:block; width:100% !important; max-width:none !important; height:300px !important; max-height:none; margin:0 auto; object-fit:cover; }
+    #pickingReader { width:100%; max-width:1200px; margin:0 auto; overflow:hidden; border-radius:12px; background:#000; }
+    #pickingReader video { display:block; width:100% !important; max-width:none !important; height:auto !important; max-height:none; margin:0 auto; object-fit:contain; }
     .pick-table-wrap { max-height:65vh; overflow:auto; }
     .pick-table th { position:sticky; top:0; z-index:1; }
 </style>
@@ -20,8 +20,6 @@
     </div>
     <p class="text-muted mb-3">그룹 바코드를 스캔하면 해당 그룹을 목록에 추가합니다. 상품 QR을 스캔하면 현재 피킹 목록에 있는 상품인지 확인하고 색으로 표시합니다. 목록은 작업자별로 따로 저장됩니다.</p>
     <div class="d-flex flex-wrap gap-2 mb-3">
-        <button class="btn btn-outline-primary" id="pickingPhotoButton" type="button" onclick="document.getElementById('pickingPhoto').click()"><i class="bi bi-camera me-1"></i>사진 찍어 인식</button>
-        <input id="pickingPhoto" type="file" accept="image/*" capture="environment" class="d-none">
         <button class="btn btn-primary fw-bold" id="pickingCameraButton" type="button" onclick="togglePickingCamera()"><i class="bi bi-camera-video me-1"></i>카메라 시작</button>
         <button class="btn btn-outline-secondary" type="button" onclick="clearPickingList()"><i class="bi bi-trash me-1"></i>목록 비우기</button>
         <button class="btn btn-outline-secondary" id="pickingControlsToggle" type="button" aria-expanded="false" aria-controls="pickingManualControls pickingSortControls"><i class="bi bi-chevron-down me-1"></i>입력·정렬 보이기</button>
@@ -93,20 +91,6 @@ function pickingScanFormats() {
         Html5QrcodeSupportedFormats.EAN_8, Html5QrcodeSupportedFormats.ITF,
         Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E];
 }
-document.getElementById('pickingPhoto').addEventListener('change', async event => {
-    const file = event.target.files[0];
-    event.target.value = '';
-    if (!file || pickingBusy) return;
-    pickingBusy = true;
-    setPickingMessage('촬영한 사진의 QR을 읽고 있습니다.');
-    try {
-        const decoded = await scanWarehousePhoto(file, pickingScanFormats());
-        if (decoded.result?.format?.format === Html5QrcodeSupportedFormats.QR_CODE) await checkPickingProductQr(decoded.decodedText);
-        else await addPickingGroup(decoded.decodedText);
-    } catch (error) {
-        setPickingMessage(`사진에서 코드를 읽지 못했습니다. QR을 크게 찍어 다시 시도해주세요. ${error}`, true);
-    } finally { pickingBusy = false; }
-});
 
 function playPickingScanSound(foundInList) {
     try {
@@ -160,7 +144,6 @@ async function togglePickingCamera() {
             const action = isQr ? checkPickingProductQr(value) : addPickingGroup(value);
             Promise.resolve(action).finally(() => setTimeout(() => { pickingBusy = false; }, 900));
         }, () => {});
-        document.getElementById('pickingPhotoButton').disabled = true;
         document.getElementById('pickingCameraButton').innerHTML = '<i class="bi bi-stop-circle me-1"></i>카메라 정지';
         setPickingMessage('그룹 바코드 또는 상품 QR을 비춰주세요.');
     } catch (error) {
@@ -175,7 +158,6 @@ async function stopPickingCamera() {
     pickingScanner = null;
     if (scanner) { try { await scanner.stop(); scanner.clear(); } catch (_) {} }
     document.getElementById('pickingReader').style.display = 'none';
-    document.getElementById('pickingPhotoButton').disabled = false;
     document.getElementById('pickingCameraButton').innerHTML = '<i class="bi bi-camera-video me-1"></i>카메라 시작';
 }
 
